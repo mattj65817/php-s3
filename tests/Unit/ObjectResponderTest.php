@@ -21,6 +21,7 @@ declare(strict_types=1);
 
 namespace PhpS3\Tests\Unit;
 
+use PhpS3\S3\Exception\S3Exception;
 use PhpS3\S3\Handlers\ObjectResponder;
 use PhpS3\Storage\LocalFilesystemStorage;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -125,6 +126,88 @@ final class ObjectResponderTest extends TestCase
         foreach (['Content-Encoding', 'Content-Disposition', 'Cache-Control', 'Content-Language'] as $header) {
             self::assertArrayNotHasKey($header, $response->headers);
         }
+    }
+
+    /**
+     * S3's response-* query parameters replace the stored headers on GET and
+     * HEAD, so an object stored without Content-Encoding can still be served
+     * as a precompressed representation.
+     */
+    #[DataProvider('objectResponseVariants')]
+    public function testResponseOverridesReplaceStoredHeaders(
+        string $method,
+        bool $headOnly,
+        array $requestHeaders,
+        int $status,
+        string $length,
+    ): void {
+        $object = $this->storedObject('application/octet-stream') + [
+            'content_encoding' => null,
+            'content_disposition' => 'attachment; filename="stored.csv"',
+            'cache_control' => 'public',
+            'content_language' => 'en',
+        ];
+        $query = http_build_query([
+            'response-content-type' => 'text/csv',
+            'response-content-encoding' => 'br',
+            'response-content-disposition' => 'attachment; filename="log.csv"',
+            'response-cache-control' => 'private, no-store',
+            'response-content-language' => 'de',
+            'response-expires' => 'Thu, 01 Dec 2026 16:00:00 GMT',
+        ], '', '&', PHP_QUERY_RFC3986);
+        $response = $this->responder()->get(
+            php_s3_test_request($method, '/b/page.html?' . $query, $requestHeaders),
+            $object,
+            $headOnly,
+        );
+
+        self::assertSame($status, $response->status);
+        self::assertSame('text/csv', $response->headers['Content-Type']);
+        self::assertSame('br', $response->headers['Content-Encoding']);
+        self::assertSame('attachment; filename="log.csv"', $response->headers['Content-Disposition']);
+        self::assertSame('private, no-store', $response->headers['Cache-Control']);
+        self::assertSame('de', $response->headers['Content-Language']);
+        self::assertSame('Thu, 01 Dec 2026 16:00:00 GMT', $response->headers['Expires']);
+        self::assertSame('sandbox', $response->headers['Content-Security-Policy']);
+        self::assertSame($length, $response->headers['Content-Length']);
+    }
+
+    public function testStoredHeadersAreKeptWithoutOverrides(): void
+    {
+        $object = $this->storedObject('text/csv') + ['content_encoding' => 'br'];
+        $response = $this->responder()->get(
+            php_s3_test_request('GET', '/b/page.html?response-content-disposition=attachment'),
+            $object,
+        );
+
+        self::assertSame('text/csv', $response->headers['Content-Type']);
+        self::assertSame('br', $response->headers['Content-Encoding']);
+        self::assertSame('attachment', $response->headers['Content-Disposition']);
+        self::assertArrayNotHasKey('Expires', $response->headers);
+    }
+
+    #[DataProvider('invalidOverrides')]
+    public function testInvalidResponseOverridesAreRejected(string $query): void
+    {
+        try {
+            $this->responder()->get(
+                php_s3_test_request('GET', '/b/page.html?' . $query),
+                $this->storedObject('text/csv'),
+            );
+            self::fail('Expected InvalidArgument.');
+        } catch (S3Exception $e) {
+            self::assertSame('InvalidArgument', $e->errorCode);
+            self::assertSame(400, $e->status);
+        }
+    }
+
+    public static function invalidOverrides(): array
+    {
+        return [
+            'empty' => ['response-content-type='],
+            'header injection' => ['response-content-type=' . rawurlencode("text/csv\r\nSet-Cookie: a=b")],
+            'control character' => ['response-content-encoding=' . rawurlencode("br\x00")],
+        ];
     }
 
     private function responder(): ObjectResponder

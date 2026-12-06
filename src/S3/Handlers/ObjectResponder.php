@@ -24,6 +24,7 @@ namespace PhpS3\S3\Handlers;
 use PhpS3\Http\Request;
 use PhpS3\Http\Response;
 use PhpS3\Meta\ObjectRepository;
+use PhpS3\S3\Exception\S3Exception;
 use PhpS3\S3\RangeParser;
 
 /**
@@ -32,6 +33,16 @@ use PhpS3\S3\RangeParser;
  */
 final class ObjectResponder
 {
+    /** S3 response-* query parameters and the headers they replace. */
+    private const RESPONSE_OVERRIDES = [
+        'response-content-type' => 'Content-Type',
+        'response-content-language' => 'Content-Language',
+        'response-expires' => 'Expires',
+        'response-cache-control' => 'Cache-Control',
+        'response-content-disposition' => 'Content-Disposition',
+        'response-content-encoding' => 'Content-Encoding',
+    ];
+
     public function __construct(private readonly \PhpS3\Storage\StorageInterface $storage)
     {
     }
@@ -62,6 +73,20 @@ final class ObjectResponder
         }
         foreach ((array) ($object['user_metadata'] ?? []) as $k => $v) {
             $headers['X-Amz-Meta-' . $k] = (string) $v;
+        }
+        // GetObject/HeadObject response overrides. Every request is signed
+        // (no anonymous access), so S3's "signed requests only" rule holds.
+        // The CSP sandbox above stays in force whatever type is requested.
+        $query = $request->query();
+        foreach (self::RESPONSE_OVERRIDES as $param => $header) {
+            if (!array_key_exists($param, $query)) {
+                continue;
+            }
+            $value = $query[$param];
+            if ($value === '' || preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
+                throw S3Exception::invalidArgument($param, $value, 'Response header overrides must be non-empty header values.');
+            }
+            $headers[$header] = $value;
         }
 
         // Conditional GET (MVP: If-None-Match / If-Modified-Since)

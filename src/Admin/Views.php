@@ -514,7 +514,7 @@ CSS;
             $flashHtml = '<div class="flash" role="status">' . self::e((string) $flash) . '</div>';
         }
 
-        $upload = $selected === '' ? '' : '<div class="panel command"><div class="command-head"><h2>Upload a file</h2>'
+        $upload = $selected === '' ? '' : '<div class="panel"><div class="command-head"><h2>Upload a file</h2>'
             . '<p class="hint">Uploads into <code>' . self::e($prefix !== '' ? $prefix : $selected) . '</code>; the file name becomes its object key.</p></div>'
             . '<form id="upload-form" method="post" action="/_admin/files" enctype="multipart/form-data" class="command-form">'
             . '<input type="hidden" name="_csrf" value="' . self::e($csrf) . '"><input type="hidden" name="bucket" value="' . self::e($selected) . '">' . $prefixField
@@ -527,7 +527,7 @@ CSS;
             ? '<p><a class="btn" href="/_admin/buckets#create-bucket">Create your first bucket</a></p>'
             : '<form method="get" action="/_admin/files" class="command-form"><select name="bucket" aria-label="Bucket" onchange="this.form.submit()">' . $options . '</select><button class="secondary" type="submit">Open bucket</button></form>';
         $html = self::layout('Files — php-s3', $flashHtml . '
-        <div class="panel command"><div class="command-head"><h1>Files</h1><p class="hint">Upload files, then create a one-hour direct download link to share.</p></div>
+        <div class="panel"><div class="command-head"><h1>Files</h1><p class="hint">Upload files, then create a one-hour direct download link to share.</p></div>
             ' . $picker . ($selected !== '' ? '<p class="muted">' . $crumb . '</p>' : '') . '
         </div>' . $upload . '
         <div class="files-layout"><div class="panel"><h2>Objects</h2><label for="filter">Filter visible objects</label><input id="filter" type="search" placeholder="Search this page"><label><input id="sort" type="checkbox" style="width:auto"> Sort by name</label>'

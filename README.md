@@ -141,9 +141,16 @@ composer install --no-dev        # or copy vendor/ from your dev machine
 3. Log in as administrator and create a user with a storage quota
 4. Sign in as the user, create a private bucket, and create a bucket-scoped API key
 5. Point any S3 client at your domain — **path-style**, custom endpoint
+6. Optional: if you will use [object webhooks](https://github.com/mattj65817/php-s3/blob/web/src/content/docs/docs/webhooks.md), add a cron job that runs
+   the delivery worker (every minute recommended); see
+   [the webhooks guide](https://github.com/mattj65817/php-s3/blob/web/src/content/docs/docs/webhooks.md#1-schedule-the-delivery-worker-cron).
 
 The user **File Manager** lets account owners upload, copy, download, and delete their
-objects. Create a temporary one-hour share link for a file; it is signed with an enabled,
+objects. The upload form's **Folder** field accepts a bucket-relative path such as
+`path/to/folder/` (trailing slash optional); uploading `test.txt` produces the key
+`path/to/folder/test.txt`. It defaults to the folder currently being browsed; clear it
+to upload at the bucket root. Create a temporary one-hour share link for a file; it is
+signed with an enabled,
 read-authorized key scoped to that bucket. For S3 client setup, open **Connect** to copy
 the endpoint and configuration examples. No file or database is sent to a php-s3 service.
 
@@ -156,6 +163,46 @@ composer install
 php -S 127.0.0.1:8099 -t public public/index.php
 # open http://127.0.0.1:8099/install
 ```
+
+### Docker webhook test environment
+
+This local-only Compose stack includes php-s3, MariaDB, a worker that delivers queued
+events every minute, and an HTTP receiver that displays incoming JSON on its console:
+
+```bash
+docker compose -f compose.webhooks.yml up --build -d --wait
+docker compose -f compose.webhooks.yml logs -f receiver
+```
+
+Open **http://localhost:8099/_admin/login** and sign in as `admin` with password
+`webhook-test-admin`. The `datasets` bucket is created automatically. On **Create or
+manage webhooks**, select that bucket and your event types, enter URL
+`http://receiver:8080/storage/events` and bearer token `webhook-test-token`.
+Use the Docker service name, not `localhost`, for outgoing webhook URLs.
+Upload/delete files in the file manager; open/download an object to generate GET.
+The receiver prints the event body to stdout and acknowledges it with HTTP 202;
+it does not print the Authorization header.
+
+The receiver is also reachable from the host at **http://localhost:8098/storage/events**.
+Override `PHPS3_TEST_PORT`, `PHPS3_HOOK_PORT`, `PHPS3_TEST_ADMIN_USERNAME`,
+`PHPS3_TEST_ADMIN_PASSWORD`, or `PHPS3_WEBHOOK_TOKEN` in your shell before starting
+Compose. Admin credentials are seeded only when the account is first created.
+Both exposed ports bind to 127.0.0.1; these HTTP endpoints and development passwords
+are not appropriate for production.
+
+```bash
+docker compose -f compose.webhooks.yml exec app php cli/php-s3.php key:create --owner=1 --buckets=datasets
+docker compose -f compose.webhooks.yml logs -f worker   # delivery results
+docker compose -f compose.webhooks.yml down            # keep data for next run
+# Optional reset: the following permanently removes this stack's test data:
+docker compose -f compose.webhooks.yml down -v
+```
+
+S3 clients use endpoint `http://localhost:8099`, region `us-east-1`, path-style URLs,
+and the credentials returned by `key:create` (or created in the admin panel).
+The named volumes retain the database, object data, and encryption key across restarts.
+Rebuild with `up --build -d --wait` after changing PHP source; no source directories
+or existing configuration files are mounted into the test app.
 
 ### Use it with the official AWS SDK for PHP
 
@@ -279,7 +326,28 @@ php cli/php-s3.php migrate              # apply schema migrations (idempotent)
 php cli/php-s3.php doctor               # environment / config health check
 php cli/php-s3.php gc                   # purge expired multipart uploads + temp files
 php cli/php-s3.php key:create --owner=1 --buckets='*' --description=ci
+php cli/php-s3.php webhook:deliver      # deliver due webhook events
 ```
+
+### Object webhooks
+
+php-s3 can POST MinIO-style JSON events to your applications when objects are written,
+read, or deleted. Administrators create webhooks under **Create or manage webhooks** in
+**Admin shortcuts**; each has its own URL, buckets, PUT/GET/DELETE events, bearer
+token (stored encrypted), and optional key prefix/suffix. Events are queued in the
+database and sent by `php cli/php-s3.php webhook:deliver`, which you schedule with cron
+after installation (every minute recommended). Failed deliveries are retried after
+5 minutes, then every 15 minutes, until 24 hours after the first attempt.
+
+See **[the webhooks guide](https://github.com/mattj65817/php-s3/blob/web/src/content/docs/docs/webhooks.md)** for cron setup, the exact HTTP request and body
+formats, receiver implementation guidance, and step-by-step admin UI instructions.
+Existing installations must run `php cli/php-s3.php migrate` first.
+
+The webhook integration tests exercise a real MySQL/MariaDB schema and local HTTP
+receiver. To run them, set `PHPS3_WEBHOOK_TEST_DSN` to a test server DSN (for example
+`mysql:host=127.0.0.1;port=3306`), plus `PHPS3_WEBHOOK_TEST_USER` and
+`PHPS3_WEBHOOK_TEST_PASSWORD`, then run `composer test`. That account must be allowed
+to create/drop databases: each test creates and removes its own randomly named database.
 
 ## Testing
 

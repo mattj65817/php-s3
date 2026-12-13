@@ -15,6 +15,7 @@ declare(strict_types=1);
  *   php cli/php-s3.php gc             clean stale tmp files + expired multipart uploads
  *   php cli/php-s3.php key:create --owner=1 [--description=...] [--buckets=a,b]
  *   php cli/php-s3.php doctor         print configuration / environment report
+ *   php cli/php-s3.php webhook:deliver  deliver due webhook events (cron; every minute recommended)
  *
  * Example cron (daily 03:17):  17 3 * * * /usr/bin/php /path/to/php-s3/cli/php-s3.php gc
  */
@@ -57,6 +58,11 @@ try {
 
         case 'gc':
             exit(runGc($opts));
+
+        case 'webhook:deliver':
+            $result = (new \PhpS3\Webhook\Worker(Database::fromAppConfig(), Crypto::fromAppConfig()))->run((int) ($opts['limit'] ?? 100));
+            printf("webhooks: %d delivered, %d failed, %d abandoned\n", $result['delivered'], $result['failed'], $result['abandoned']);
+            break;
 
         case 'key:create':
             $db = Database::fromAppConfig();
@@ -102,6 +108,7 @@ php-s3 CLI
 
   migrate                     apply pending database migrations
   gc                          remove stale tmp files and expired multipart uploads
+  webhook:deliver [--limit=100] deliver due webhook events (schedule with cron)
   key:create --owner=ID [--description=...] [--buckets=a,b]
   doctor                      configuration and environment report
 

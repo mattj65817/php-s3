@@ -28,6 +28,7 @@ use PhpS3\Meta\BucketRepository;
 use PhpS3\Meta\MultipartRepository;
 use PhpS3\Meta\ObjectRepository;
 use PhpS3\Meta\QuotaRepository;
+use PhpS3\Meta\WebhookRepository;
 use PhpS3\S3\BucketNameValidator;
 use PhpS3\S3\Exception\S3Exception;
 use PhpS3\S3\ChunkedDecoder;
@@ -57,6 +58,7 @@ final class MultipartHandler
         private readonly StorageInterface $storage,
         private readonly int $maxObjectBytes,
         private readonly ?QuotaRepository $quota = null,
+        private readonly ?WebhookRepository $webhooks = null,
     ) {
     }
 
@@ -68,7 +70,7 @@ final class MultipartHandler
         return match ($op) {
             S3Operation::MultipartCreate => $this->create($request, $auth, $bucket, $bucketId, (string) $key),
             S3Operation::MultipartUploadPart => $this->uploadPart($request, $auth, $bucket, $bucketId, (string) $key),
-            S3Operation::MultipartComplete => $this->complete($request, $bucket, $bucketId, (string) $key, $auth->ownerId),
+            S3Operation::MultipartComplete => $this->complete($request, $bucket, $bucketId, (string) $key, $auth),
             S3Operation::MultipartAbort => $this->abort($request, $bucketId, (string) $key, $auth->ownerId),
             S3Operation::MultipartListParts => $this->listParts($request, $bucket, $bucketId, (string) $key),
             S3Operation::MultipartListUploads => $this->listUploads($bucket, $bucketId, $request),
@@ -199,8 +201,9 @@ final class MultipartHandler
 
     /* -------------------------------------------------------- COMPLETE */
 
-    private function complete(Request $request, string $bucket, int $bucketId, string $key, int $ownerId): Response
+    private function complete(Request $request, string $bucket, int $bucketId, string $key, AuthContext $auth): Response
     {
+        $ownerId = $auth->ownerId;
         KeySanitizer::validate($key);
         $uploadId = $this->uploadId($request);
         $upload = $this->requireUpload($bucketId, $key, $uploadId);
@@ -307,6 +310,9 @@ final class MultipartHandler
             }
         }
 
+        $this->webhooks?->enqueue($request, 'PUT', 's3:ObjectCreated:CompleteMultipartUpload', $bucket, $key, $auth->accessKeyId, [
+            'size' => $staged->size, 'etag' => $etag, 'content_type' => $upload['content_type'], 'user_metadata' => $upload['user_metadata'],
+        ]);
         return Response::make(200, Xml::completeMultipartUpload($bucket, $key, '"' . $etag . '"'), [
             'Content-Type' => 'application/xml',
             'x-amz-request-id' => $request->requestId,

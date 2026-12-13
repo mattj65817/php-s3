@@ -1,0 +1,15 @@
+**
+!public/
+!public/**
+!src/
+!src/**
+!cli/
+!cli/**
+!docker/
+!docker/webhooks/
+!docker/webhooks/**
+!LICENSE
+!NOTICE
+!PROVENANCE.md
+!AGENTS.md
+!CLAUDE.md

@@ -63,6 +63,7 @@ final class AdminDashboardViewTest extends TestCase
         self::assertStringContainsString('href="/_admin/buckets#create-bucket">Create bucket', $response->body);
         self::assertStringContainsString('href="/_admin/files">Upload files', $response->body);
         self::assertStringContainsString('href="/_admin/keys">Create access key', $response->body);
+        self::assertStringContainsString('class="action-link" href="/_admin/webhooks"><span>Create or manage webhooks</span>', $response->body);
     }
 
     public function testAdminDashboardSurfacesConfiguredCapacityWarning(): void

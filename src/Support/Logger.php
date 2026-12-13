@@ -66,8 +66,8 @@ final class Logger
         }
 
         $line = json_encode([
-            'ts' => gmdate('c'),
-            'level' => $level,
+            'time' => gmdate('c'),
+            'level' => strtoupper($level),
             'msg' => $message,
             'req' => self::$requestId,
         ] + $context, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) . "\n";

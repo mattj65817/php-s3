@@ -67,6 +67,9 @@ writing a line of code (audit: [project research](https://php-s3.codaipro.com/do
 
 ## Features
 
+- **File browser deletion** — select object and folder checkboxes to reveal the Delete
+  action. After confirmation, selected objects and all descendants of selected folder
+  prefixes are permanently deleted; unselected objects outside those prefixes are kept.
 - **S3-compatible API** — buckets, objects, `ListObjectsV1/V2` (prefix, delimiter,
   continuation tokens), `DeleteObjects` batch, Range/206 for video seeking, `CopyObject`
 - **AWS Signature Version 4** — header mode and presigned URLs (1–604800 s expiry),

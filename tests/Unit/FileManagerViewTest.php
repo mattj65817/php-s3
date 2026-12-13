@@ -87,9 +87,33 @@ final class FileManagerViewTest extends TestCase
         self::assertStringContainsString('Parent folder', $response->body);
         self::assertStringContainsString('prefix=albums%2F2024%2Fsummer%2F', $response->body);
         self::assertStringContainsString('>summer/</a>', $response->body);
-        self::assertStringContainsString('>beach.png</td>', $response->body);
+        self::assertStringContainsString(' beach.png</td>', $response->body);
         self::assertStringContainsString('name="prefix" value="albums/2024/"', $response->body);
         self::assertStringNotContainsString('>albums/2024/beach.png</td>', $response->body);
+    }
+
+    public function testBothBrowsersAssociateObjectAndFolderSelectionsWithHiddenActions(): void
+    {
+        $objects = [['key' => 'docs/a&b.txt', 'size' => 7]];
+        $prefixes = ['docs/nested/'];
+        $user = ['id' => 1, 'username' => 'owner', 'role' => 'admin'];
+        $responses = [
+            Views::files($user, [['name' => 'demo']], 'demo', $objects, 'csrf-token', 'docs/', $prefixes),
+            Views::consoleFiles($user, [['name' => 'demo']], 'demo', 'docs/', $objects, $prefixes, 'csrf-token'),
+        ];
+        foreach ($responses as $response) {
+            $dom = new \DOMDocument();
+            @$dom->loadHTML($response->body);
+            $xpath = new \DOMXPath($dom);
+            self::assertSame(2, $xpath->query('//input[@data-object-selection and @form="selection-actions"]')->length);
+            self::assertSame(1, $xpath->query('//input[@name="keys[]" and @value="docs/a&b.txt"]')->length);
+            self::assertSame(1, $xpath->query('//input[@name="prefixes[]" and @value="docs/nested/"]')->length);
+            self::assertSame(1, $xpath->query('//form[@id="selection-actions" and @hidden]')->length);
+            self::assertSame(1, $xpath->query('//form[@id="selection-actions"]/input[@name="_csrf" and @value="csrf-token"]')->length);
+            self::assertStringContainsString('name="action" value="delete_selected"', $response->body);
+            self::assertStringContainsString('selection.hidden=n===0', $response->body);
+            self::assertStringContainsString('This cannot be undone.', $response->body);
+        }
     }
 
     public function testConsoleLabelsServerSideCopyAsDuplicate(): void

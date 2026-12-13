@@ -565,6 +565,9 @@ final class AdminKernel
                 if ($user['role'] !== 'admin' && ($allowedList === null || $allowedList === [])) {
                     throw new \InvalidArgumentException('Choose one or more buckets owned by this account.');
                 }
+                if ($allowedList === []) {
+                    throw new \InvalidArgumentException('Enter * to allow all buckets, or one or more bucket names.');
+                }
                 if ($allowedList !== null) {
                     foreach ($allowedList as $bucketName) {
                         if ($this->ownedBucket($bucketName, (int) $user['id']) === null) {

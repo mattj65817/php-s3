@@ -47,7 +47,7 @@ Suspending or disabling an account invalidates browser sessions and causes its S
 
 ## API keys and secrets
 
-Create a key with a descriptive name, a bucket allow-list, and either read-only or read/write permission. The S3 API enforces both restrictions. Existing keys from older installations retain read/write access until an administrator changes them.
+Create a key with a descriptive name, a bucket allow-list, and either read-only or read/write permission. The allow-list is required. Administrators enter bucket names separated by commas, or `*` for all buckets their account owns; other users select one or more of their own buckets. The S3 API enforces both restrictions. Existing keys from older installations retain read/write access until an administrator changes them.
 
 The secret is shown once immediately after key creation. Store it in your password manager or application secret store. The Connect page never decrypts or displays old secrets. If a secret is lost, revoke that key and create another.
 

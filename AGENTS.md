@@ -144,7 +144,7 @@ under an automatically selected data directory outside the document root, and us
 `us-east-1` with path-style URLs by default. On success: writes `config.php` outside
 docroot, runs migrations, creates admin, locks installer, redirects to `/_admin/login`.
 Login throttled 10/hour/IP. Access keys: description +
-optional bucket allow-list (`*`/empty = all); secret shown once at creation and
+bucket allow-list (`*` = all; empty is refused); secret shown once at creation and
 re-displayable anytime by the owner from the **Connect** page.
 
 ## Gotchas worth re-learning cheaply

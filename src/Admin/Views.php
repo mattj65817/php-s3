@@ -628,7 +628,7 @@ CSS;
                 foreach ($buckets as $bucket) $suggest .= '<option value="' . self::e((string) $bucket) . '">';
                 $suggest .= '</datalist>';
             }
-            $bucketControl = '<label for="f-allowed">Allowed buckets (comma-separated, empty = all)</label><input id="f-allowed" name="allowed_buckets" class="mono" placeholder="photos, backups"' . $listAttr . '>' . $suggest . '<p class="hint">Leave empty for all buckets.</p>';
+            $bucketControl = '<label for="f-allowed">Allowed buckets (comma-separated, * = all)</label><input id="f-allowed" name="allowed_buckets" class="mono" placeholder="photos, backups" required' . $listAttr . '>' . $suggest . '<p class="hint">Enter * for all buckets owned by this account, or one or more of their names.</p>';
         }
         $createDisabled = ($isUser && $buckets === []) ? ' disabled title="Create a bucket first"' : '';
         $flashHtml = '';

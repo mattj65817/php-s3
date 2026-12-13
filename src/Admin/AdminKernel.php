@@ -864,6 +864,7 @@ final class AdminKernel
             return Response::redirect(303, $user['role'] === 'admin' ? '/_admin/files' : '/_console/files');
         }
 
+        $deleted = 0;
         try {
             $action = (string) ($input['action'] ?? '');
             $key = trim((string) ($input['key'] ?? ''));
@@ -872,14 +873,44 @@ final class AdminKernel
                 $_SESSION['flash'] = 'File uploaded: ' . $uploadedKey . ' — use View to open it or Share link to get a download URL.';
             } elseif ($action === 'delete') {
                 KeySanitizer::validate($key);
-                $storagePath = $this->quota === null
-                    ? $this->objects->take((int) $bucket['id'], $key)
-                    : $this->quota->takeObject((int) $user['id'], (int) $bucket['id'], $key, fn (): ?string => $this->objects->take((int) $bucket['id'], $key));
-                if ($storagePath !== null) {
-                    $this->storage->delete($bucketName, $storagePath);
-                    $this->audit()->record('object.delete', $user['id'], $user['username'], ['bucket' => $bucketName, 'key' => $key], $request->remoteAddr, $request->header('user-agent'));
+                if ($this->deleteWebObject($request, $user, $bucket, $key)) {
                     $_SESSION['flash'] = 'File deleted.';
                 }
+            } elseif ($action === 'delete_selected') {
+                $keys = $input['keys'] ?? [];
+                $prefixes = $input['prefixes'] ?? [];
+                if (!is_array($keys) || !is_array($prefixes) || ($keys === [] && $prefixes === [])) {
+                    throw new \InvalidArgumentException('Select at least one object or folder to delete.');
+                }
+                // Validate the entire selection before deleting anything; an empty
+                // prefix must never turn a malformed request into bucket deletion.
+                foreach ([$keys, $prefixes] as $selection) {
+                    foreach ($selection as $value) {
+                        if (!is_string($value)) {
+                            throw new \InvalidArgumentException('Invalid deletion selection.');
+                        }
+                        KeySanitizer::validate($value);
+                    }
+                }
+                foreach ($prefixes as $folder) {
+                    if (!str_ends_with($folder, '/')) {
+                        throw new \InvalidArgumentException('Folder prefixes must end with "/".');
+                    }
+                }
+                foreach (array_unique($keys) as $selectedKey) {
+                    $deleted += (int) $this->deleteWebObject($request, $user, $bucket, $selectedKey);
+                }
+                foreach (array_unique($prefixes) as $folder) {
+                    $marker = null;
+                    do {
+                        $page = $this->objects->list((int) $bucket['id'], $folder, '', 200, $marker);
+                        foreach ($page['objects'] as $object) {
+                            $deleted += (int) $this->deleteWebObject($request, $user, $bucket, $object['key']);
+                        }
+                        $marker = $page['next_marker'];
+                    } while ($page['truncated']);
+                }
+                $_SESSION['flash'] = $deleted . ' object(s) deleted.';
             } elseif ($action === 'copy') {
                 $sourceKey = trim((string) ($input['key'] ?? ''));
                 $targetKey = trim((string) ($input['target_key'] ?? ''));
@@ -935,12 +966,31 @@ final class AdminKernel
                 $request->remoteAddr,
                 $request->header('user-agent'),
             );
-            $_SESSION['flash'] = $e->getMessage();
+            $_SESSION['flash'] = (($input['action'] ?? '') === 'delete_selected'
+                ? $deleted . ' object(s) deleted before the operation failed. '
+                : '') . $e->getMessage();
         }
 
         $prefix = (string) ($input['prefix'] ?? '');
         $base = $user['role'] === 'admin' ? '/_admin/files' : '/_console/files';
         return Response::redirect(303, $base . '?bucket=' . rawurlencode($bucketName) . '&prefix=' . rawurlencode($prefix));
+    }
+
+    private function deleteWebObject(Request $request, array $user, array $bucket, string $key): bool
+    {
+        $bucketId = (int) $bucket['id'];
+        $ownerId = (int) $user['id'];
+        $storagePath = $this->quota === null
+            ? $this->objects->take($bucketId, $key)
+            : $this->quota->takeObject($ownerId, $bucketId, $key, fn (): ?string => $this->objects->take($bucketId, $key));
+        if ($storagePath === null) {
+            return false;
+        }
+        $this->storage->delete((string) $bucket['name'], $storagePath);
+        $this->audit()->record('object.delete', $ownerId, $user['username'], [
+            'bucket' => (string) $bucket['name'], 'key' => $key,
+        ], $request->remoteAddr, $request->header('user-agent'));
+        return true;
     }
 
     private function uploadFile(Request $request, array $bucket, string $bucketName, string $prefix = '', ?int $ownerId = null): string

@@ -254,6 +254,12 @@ pre { font-family: var(--mono); font-size: .82rem; line-height: 1.65; background
 .dropzone.drag { border-color: var(--stamp); background: var(--stamp-soft); color: var(--ink); }
 progress { width: 100%; margin-top: .6rem; }
 
+/* file browser: objects panel with a selection-driven actions panel to its right */
+.files-layout { display: flex; gap: 1rem; align-items: flex-start; }
+.files-layout > .panel { flex: 1 1 auto; min-width: 0; }
+.files-layout > .selection-panel { flex: 0 0 240px; position: sticky; top: 1rem; }
+.selection-panel button { width: 100%; }
+
 /* responsive ---------------------------------------------------------------- */
 @media (max-width: 960px) {
   .rail-inner { gap: .4rem .8rem; }
@@ -272,6 +278,8 @@ progress { width: 100%; margin-top: .6rem; }
   .metric-card { min-height: 112px; padding: .9rem; }
   .metric-value { font-size: 1.4rem; }
   .overview-grid { grid-template-columns: minmax(0, 1fr); }
+  .files-layout { flex-direction: column; align-items: stretch; }
+  .files-layout > .selection-panel { flex-basis: auto; position: static; }
   .panel { padding: 1rem; }
   .command-form { flex-direction: column; align-items: stretch; }
   .command-form .btn { width: 100%; }
@@ -475,12 +483,13 @@ CSS;
         foreach ($prefixes as $folder) {
             $folder = (string) $folder;
             $label = rtrim(substr($folder, strlen($prefix)), '/');
-            $rows .= '<tr><td class="mono"><a href="/_admin/files?bucket=' . rawurlencode($selected) . '&amp;prefix=' . rawurlencode($folder) . '">' . self::e($label) . '/</a></td><td class="muted">Folder</td><td></td><td></td></tr>';
+            $rows .= '<tr><td class="mono">' . self::selectionCheckbox('prefixes', $folder)
+                . '<a href="/_admin/files?bucket=' . rawurlencode($selected) . '&amp;prefix=' . rawurlencode($folder) . '">' . self::e($label) . '/</a></td><td class="muted">Folder</td><td></td><td></td></tr>';
         }
         foreach ($objects as $object) {
             $key = (string) $object['key'];
             $name = substr($key, strlen($prefix));
-            $rows .= '<tr><td class="mono">' . self::e($name) . '</td>'
+            $rows .= '<tr><td class="mono">' . self::selectionCheckbox('keys', $key) . self::e($name) . '</td>'
                 . '<td class="num">' . self::humanBytes((int) $object['size']) . '</td>'
                 . '<td class="mono muted">' . self::e(self::shortDate((string) ($object['lastModified'] ?? ''))) . '</td><td class="actions">'
                 . '<button type="button" class="secondary small" data-copy-path="' . self::e($key) . '">Copy path</button>'
@@ -491,9 +500,6 @@ CSS;
                 . '<form method="post" action="/_admin/files"><input type="hidden" name="_csrf" value="' . self::e($csrf) . '">'
                 . '<input type="hidden" name="bucket" value="' . self::e($selected) . '">' . $prefixField . '<input type="hidden" name="key" value="' . self::e($key) . '">'
                 . '<button class="secondary small" name="action" value="share" type="submit">Share link</button></form>'
-                . '<form method="post" action="/_admin/files"><input type="hidden" name="_csrf" value="' . self::e($csrf) . '">'
-                . '<input type="hidden" name="bucket" value="' . self::e($selected) . '">' . $prefixField . '<input type="hidden" name="key" value="' . self::e($key) . '">'
-                . '<button class="danger small" name="action" value="delete" type="submit" onclick="return confirm(\'Delete this file?\')">Delete</button></form>'
                 . '</td></tr>';
         }
         if ($prefixes === [] && $objects === []) {
@@ -508,7 +514,7 @@ CSS;
             $flashHtml = '<div class="flash" role="status">' . self::e((string) $flash) . '</div>';
         }
 
-        $upload = $selected === '' ? '' : '<div class="panel command"><div class="command-head"><h2>Upload a file</h2>'
+        $upload = $selected === '' ? '' : '<div class="panel"><div class="command-head"><h2>Upload a file</h2>'
             . '<p class="hint">Uploads into <code>' . self::e($prefix !== '' ? $prefix : $selected) . '</code>; the file name becomes its object key.</p></div>'
             . '<form id="upload-form" method="post" action="/_admin/files" enctype="multipart/form-data" class="command-form">'
             . '<input type="hidden" name="_csrf" value="' . self::e($csrf) . '"><input type="hidden" name="bucket" value="' . self::e($selected) . '">' . $prefixField
@@ -521,10 +527,12 @@ CSS;
             ? '<p><a class="btn" href="/_admin/buckets#create-bucket">Create your first bucket</a></p>'
             : '<form method="get" action="/_admin/files" class="command-form"><select name="bucket" aria-label="Bucket" onchange="this.form.submit()">' . $options . '</select><button class="secondary" type="submit">Open bucket</button></form>';
         $html = self::layout('Files — php-s3', $flashHtml . '
-        <div class="panel command"><div class="command-head"><h1>Files</h1><p class="hint">Upload files, then create a one-hour direct download link to share.</p></div>
+        <div class="panel"><div class="command-head"><h1>Files</h1><p class="hint">Upload files, then create a one-hour direct download link to share.</p></div>
             ' . $picker . ($selected !== '' ? '<p class="muted">' . $crumb . '</p>' : '') . '
         </div>' . $upload . '
-        <div class="panel"><h2>Objects</h2><label for="filter">Filter visible objects</label><input id="filter" type="search" placeholder="Search this page"><label><input id="sort" type="checkbox" style="width:auto"> Sort by name</label><div class="table-scroll"><table><thead><tr><th>File</th><th class="num">Size</th><th>Modified</th><th></th></tr></thead><tbody id="object-rows">' . $rows . '</tbody></table></div></div>
+        <div class="files-layout"><div class="panel"><h2>Objects</h2><label for="filter">Filter visible objects</label><input id="filter" type="search" placeholder="Search this page"><label><input id="sort" type="checkbox" style="width:auto"> Sort by name</label>'
+        . '<div class="table-scroll"><table><thead><tr><th>' . self::selectAllCheckbox() . 'File</th><th class="num">Size</th><th>Modified</th><th></th></tr></thead><tbody id="object-rows">' . $rows . '</tbody></table></div></div>'
+        . self::selectionActions('/_admin/files', $csrf, $selected, $prefix) . '</div>
         <p class="muted">Signed in as <strong>' . self::e($user['username']) . '</strong> · <a href="/_admin">Dashboard</a></p>'
         . self::filesScript('/_admin/files', $csrf, $selected, $prefix));
 
@@ -818,14 +826,13 @@ CSS;
         foreach ($parts as $part) { $walk .= $part . '/'; $crumb .= ' / <a href="/_console/files?bucket=' . rawurlencode($selected) . '&amp;prefix=' . rawurlencode($walk) . '">' . self::e($part) . '</a>'; }
         $rows = '';
         if ($prefix !== '') $rows .= '<tr><td colspan="4"><a href="/_console/files?bucket=' . rawurlencode($selected) . '&amp;prefix=' . rawurlencode($parent) . '">↑ Parent folder</a></td></tr>';
-        foreach ($prefixes as $p) { $p = (string) $p; $label = rtrim(substr($p, strlen($prefix)), '/'); $rows .= '<tr><td class="mono"><a href="/_console/files?bucket=' . rawurlencode($selected) . '&amp;prefix=' . rawurlencode($p) . '">' . self::e($label) . '/</a></td><td class="muted">Folder</td><td></td><td></td></tr>'; }
+        foreach ($prefixes as $p) { $p = (string) $p; $label = rtrim(substr($p, strlen($prefix)), '/'); $rows .= '<tr><td class="mono">' . self::selectionCheckbox('prefixes', $p) . '<a href="/_console/files?bucket=' . rawurlencode($selected) . '&amp;prefix=' . rawurlencode($p) . '">' . self::e($label) . '/</a></td><td class="muted">Folder</td><td></td><td></td></tr>'; }
         foreach ($objects as $o) {
             $key = (string) $o['key']; $name = substr($key, strlen($prefix));
-            $rows .= '<tr><td class="mono">' . self::e($name) . '</td><td class="num">' . self::humanBytes((int) $o['size']) . '</td><td class="mono muted">' . self::e(self::shortDate((string) ($o['lastModified'] ?? ''))) . '</td><td class="actions">'
+            $rows .= '<tr><td class="mono">' . self::selectionCheckbox('keys', $key) . self::e($name) . '</td><td class="num">' . self::humanBytes((int) $o['size']) . '</td><td class="mono muted">' . self::e(self::shortDate((string) ($o['lastModified'] ?? ''))) . '</td><td class="actions">'
                 . '<button type="button" class="secondary small" data-copy-path="' . self::e($key) . '">Copy path</button> <button type="button" class="secondary small" data-copy-object="' . self::e($key) . '" title="Duplicate this object to a new key in this bucket">Duplicate</button>'
                 . '<form method="post" action="/_console/files" target="_blank"><input type="hidden" name="_csrf" value="' . self::e($csrf) . '"><input type="hidden" name="bucket" value="' . self::e($selected) . '"><input type="hidden" name="prefix" value="' . self::e($prefix) . '"><input type="hidden" name="key" value="' . self::e($key) . '"><button class="secondary small" name="action" value="download" title="Open this file in a new tab">View</button></form>'
                 . '<form method="post" action="/_console/files"><input type="hidden" name="_csrf" value="' . self::e($csrf) . '"><input type="hidden" name="bucket" value="' . self::e($selected) . '"><input type="hidden" name="prefix" value="' . self::e($prefix) . '"><input type="hidden" name="key" value="' . self::e($key) . '"><button class="secondary small" name="action" value="share">Share link</button></form>'
-                . '<form method="post" action="/_console/files"><input type="hidden" name="_csrf" value="' . self::e($csrf) . '"><input type="hidden" name="bucket" value="' . self::e($selected) . '"><input type="hidden" name="prefix" value="' . self::e($prefix) . '"><input type="hidden" name="key" value="' . self::e($key) . '"><button class="danger small" name="action" value="delete" onclick="return confirm(\'Delete this object?\')">Delete</button></form>'
                 . '</td></tr>';
         }
         if ($rows === '') $rows = '<tr><td colspan="4" class="empty">' . ($selected === '' ? 'Choose a bucket to browse.' : 'This location is empty. Upload a file to begin.') . '</td></tr>';
@@ -833,7 +840,9 @@ CSS;
         $picker = $buckets === []
             ? '<p><a class="btn" href="/_console/buckets">Create your first bucket</a></p>'
             : '<form method="get" action="/_console/files" class="command-form"><select name="bucket" aria-label="Bucket" onchange="this.form.submit()">' . $options . '</select><button class="secondary" type="submit">Open bucket</button></form>';
-        $body = $flashHtml . '<div class="panel"><h1>File manager</h1>' . $picker . '<p class="muted">' . $crumb . '</p><label for="filter">Filter visible objects</label><input id="filter" type="search" placeholder="Search this page"><label><input id="sort" type="checkbox" style="width:auto"> Sort by name</label></div>' . $upload . '<div class="panel"><div class="table-scroll"><table><thead><tr><th>Name</th><th class="num">Size</th><th>Modified</th><th></th></tr></thead><tbody id="object-rows">' . $rows . '</tbody></table></div></div>'
+        $body = $flashHtml . '<div class="panel"><h1>File manager</h1>' . $picker . '<p class="muted">' . $crumb . '</p><label for="filter">Filter visible objects</label><input id="filter" type="search" placeholder="Search this page"><label><input id="sort" type="checkbox" style="width:auto"> Sort by name</label></div>' . $upload . '<div class="files-layout"><div class="panel">'
+            . '<div class="table-scroll"><table><thead><tr><th>' . self::selectAllCheckbox() . 'Name</th><th class="num">Size</th><th>Modified</th><th></th></tr></thead><tbody id="object-rows">' . $rows . '</tbody></table></div></div>'
+            . self::selectionActions('/_console/files', $csrf, $selected, $prefix) . '</div>'
             . self::filesScript('/_console/files', $csrf, $selected, $prefix);
         return Response::html(200, self::layout('File manager — php-s3', $body));
     }
@@ -970,14 +979,44 @@ CSS;
             . '<p><a href="/_admin">Back to dashboard</a></p></div>'));
     }
 
+    private static function selectionCheckbox(string $field, string $value): string
+    {
+        return '<input type="checkbox" data-object-selection form="selection-actions" name="' . $field . '[]" value="'
+            . self::e($value) . '" aria-label="Select ' . self::e($value) . '" style="width:auto;margin-right:.6rem"> ';
+    }
+
+    private static function selectAllCheckbox(): string
+    {
+        return '<input type="checkbox" id="select-all" aria-label="Select all files and folders" style="width:auto;margin-right:.6rem"> ';
+    }
+
+    private static function selectionActions(string $base, string $csrf, string $selected, string $prefix): string
+    {
+        return '<form id="selection-actions" class="panel selection-panel" method="post" action="' . self::e($base) . '" aria-labelledby="selection-actions-title" hidden>'
+            . '<h2 id="selection-actions-title">Actions</h2>'
+            . '<input type="hidden" name="_csrf" value="' . self::e($csrf) . '">'
+            . '<input type="hidden" name="bucket" value="' . self::e($selected) . '">'
+            . '<input type="hidden" name="prefix" value="' . self::e($prefix) . '">'
+            . '<input type="hidden" name="action" value="delete_selected">'
+            . '<p role="status"><strong id="selection-count">0 selected</strong></p>'
+            . '<button class="danger" type="submit">Delete</button>'
+            . '<p class="hint">Deleting a folder permanently deletes every object under its prefix, including nested folders.</p></form>';
+    }
+
     /**
-     * Shared file-manager behaviour (filter, sort, copy, duplicate, drop-zone
+     * Shared file-manager behaviour (selection, filter, sort, copy, duplicate, drop-zone
      * upload with progress) — identical on the admin and console pages.
      */
     private static function filesScript(string $base, string $csrf, string $selected, string $prefix): string
     {
         return '<script>(function(){'
             . 'var tb=document.getElementById("object-rows"),f=document.getElementById("filter");'
+            . 'var selection=document.getElementById("selection-actions"),count=document.getElementById("selection-count"),checks=document.querySelectorAll("[data-object-selection]");'
+            . 'var all=document.getElementById("select-all");'
+            . 'function updateSelection(){var n=Array.from(checks).filter(function(c){return c.checked;}).length;if(selection)selection.hidden=n===0;if(count)count.textContent=n+" selected";if(all){all.hidden=checks.length===0;all.checked=checks.length>0&&n===checks.length;}}'
+            . 'if(all)all.addEventListener("change",function(){checks.forEach(function(c){c.checked=all.checked;});updateSelection();});'
+            . 'checks.forEach(function(c){c.addEventListener("change",updateSelection);});updateSelection();window.addEventListener("pageshow",updateSelection);'
+            . 'if(selection)selection.addEventListener("submit",function(e){var n=Array.from(checks).filter(function(c){return c.checked;}).length;if(!n||!confirm("Permanently delete "+n+" selected item(s)? All objects inside selected folders, including nested folders, will be deleted. This cannot be undone."))e.preventDefault();});'
             . 'if(f&&tb)f.addEventListener("input",function(){Array.from(tb.rows).forEach(function(r){r.hidden=!r.textContent.toLowerCase().includes(f.value.toLowerCase());});});'
             . 'var s=document.getElementById("sort");'
             . 'if(s&&tb)s.addEventListener("change",function(){Array.from(tb.rows).sort(function(a,b){return a.cells[0].textContent.trim().localeCompare(b.cells[0].textContent.trim());}).forEach(function(r){tb.appendChild(r);});});'

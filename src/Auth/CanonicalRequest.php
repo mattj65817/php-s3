@@ -96,7 +96,7 @@ final class CanonicalRequest
     /**
      * Canonical query string: each name and value RFC 3986 encoded,
      * sorted by encoded name then encoded value, joined with '&'.
-     * Already-encoded raw query is decoded first (rawurldecode, '+') then
+     * Already-encoded raw query is decoded first ('+', rawurldecode) then
      * re-encoded — normalization prevents encoding confusion attacks.
      */
     public static function canonicalQueryString(string $rawQuery): string
@@ -120,9 +120,10 @@ final class CanonicalRequest
             }
             // In query strings '+' means space (form encoding), same as %20.
             // Normalize both to a real space first so rawurlencode turns each
-            // into exactly '%20' — never double-encoded '%2520'.
-            $name = str_replace('+', ' ', rawurldecode($rawName));
-            $value = str_replace('+', ' ', rawurldecode($rawValue));
+            // into exactly '%20' — never double-encoded '%2520'. This must
+            // happen before decoding: '%2B' is a literal '+', not a space.
+            $name = rawurldecode(str_replace('+', ' ', $rawName));
+            $value = rawurldecode(str_replace('+', ' ', $rawValue));
             $pairs[] = [rawurlencode($name), rawurlencode($value)];
         }
 

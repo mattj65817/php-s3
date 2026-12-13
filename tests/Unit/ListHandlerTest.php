@@ -27,6 +27,7 @@ use PhpS3\Meta\Database;
 use PhpS3\Meta\ObjectRepository;
 use PhpS3\S3\Exception\S3Exception;
 use PhpS3\S3\Handlers\ListHandler;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -117,6 +118,140 @@ final class ListHandlerTest extends TestCase
         self::assertSame(200, $response->status);
         self::assertStringContainsString('<Key>a.txt</Key>', $response->body);
         self::assertStringContainsString('<MaxKeys>5</MaxKeys>', $response->body);
+    }
+
+    /** @return iterable<string, array{bool}> */
+    public static function listVersions(): iterable
+    {
+        yield 'v1' => [false];
+        yield 'v2' => [true];
+    }
+
+    #[DataProvider('listVersions')]
+    public function testUrlEncodingIsDeclaredAndKeepsSlashes(bool $v2): void
+    {
+        $this->putObjects('db/a b.csv', 'db/a%2Fb.csv', 'db/a+b.csv', 'db/é.csv');
+
+        $xml = $this->listXml(['encoding-type' => 'url', 'prefix' => 'db/a'], $v2);
+
+        self::assertSame('url', (string) $xml->EncodingType);
+        self::assertSame('db/a', (string) $xml->Prefix);
+        self::assertSame(['db/a%20b.csv', 'db/a%252Fb.csv', 'db/a%2Bb.csv'], self::keys($xml));
+
+        $xml = $this->listXml(['encoding-type' => 'url', 'prefix' => 'db/é'], $v2);
+        self::assertSame('db/%C3%A9', (string) $xml->Prefix);
+        self::assertSame(['db/%C3%A9.csv'], self::keys($xml));
+    }
+
+    #[DataProvider('listVersions')]
+    public function testUrlEncodingAppliesToDelimiterAndCommonPrefixes(bool $v2): void
+    {
+        $this->putObjects('100% a+b/x.csv', 'db/small.csv', 'top.csv');
+
+        $xml = $this->listXml(['encoding-type' => 'url', 'delimiter' => '/'], $v2);
+
+        self::assertSame('/', (string) $xml->Delimiter);
+        self::assertSame(['100%25%20a%2Bb/', 'db/'], self::prefixes($xml));
+        self::assertSame(['top.csv'], self::keys($xml));
+    }
+
+    #[DataProvider('listVersions')]
+    public function testNamesStayPlainWithoutEncodingType(bool $v2): void
+    {
+        $this->putObjects('db/a b%2F+.csv');
+
+        $xml = $this->listXml([], $v2);
+
+        self::assertCount(0, $xml->EncodingType);
+        self::assertSame(['db/a b%2F+.csv'], self::keys($xml));
+    }
+
+    public function testV1MarkerIsAPlainKeyWithUrlEncoding(): void
+    {
+        // Decoding the marker again would turn 'a%2Fb' into 'a/b', which sorts
+        // after both 'a%2Fb' and 'a+b', so the next page would lose them.
+        $this->putObjects('a%2Fb', 'a+b', 'a/b');
+
+        $xml = $this->listXml(['encoding-type' => 'url', 'marker' => 'a%2Fb'], false);
+
+        self::assertSame('a%252Fb', (string) $xml->Marker);
+        self::assertSame(['a%2Bb', 'a/b'], self::keys($xml));
+    }
+
+    public function testV2StartAfterIsAPlainKeyWithUrlEncoding(): void
+    {
+        $this->putObjects('a%2Fb', 'a+b', 'a/b');
+
+        $xml = $this->listXml(['encoding-type' => 'url', 'start-after' => 'a%2Fb'], true);
+
+        self::assertSame('a%252Fb', (string) $xml->StartAfter);
+        self::assertSame(['a%2Bb', 'a/b'], self::keys($xml));
+    }
+
+    #[DataProvider('listVersions')]
+    public function testPaginationWithUrlEncodingReturnsEveryKeyOnce(bool $v2): void
+    {
+        $keys = ['a b', 'a%20b', 'a%2Fb', 'a%b', 'a+b', 'a/b', 'a/b c', 'b%25'];
+        $this->putObjects(...$keys);
+
+        $seen = [];
+        $query = ['encoding-type' => 'url', 'max-keys' => '1'];
+        do {
+            $xml = $this->listXml($query, $v2);
+            // What a client does: decode the names, send the plain key back.
+            $page = array_map('rawurldecode', self::keys($xml));
+            self::assertCount(1, $page);
+            $seen[] = $page[0];
+            if ($v2) {
+                $query['continuation-token'] = (string) $xml->NextContinuationToken;
+            } else {
+                $query['marker'] = $page[0];
+            }
+        } while ((string) $xml->IsTruncated === 'true' && count($seen) <= count($keys));
+
+        self::assertSame($keys, $seen);
+    }
+
+    private function putObjects(string ...$keys): void
+    {
+        foreach ($keys as $key) {
+            $this->db->run(
+                'INSERT INTO objects (bucket_id, object_key, storage_path, size, etag, content_type, created_at, updated_at)
+                 VALUES (1, ?, ?, 3, ?, ?, datetime("now"), datetime("now"))',
+                [$key, 'buckets/b/objects/' . md5($key), 'abc123', 'text/csv'],
+            );
+        }
+    }
+
+    /** @param array<string, string> $query */
+    private function listXml(array $query, bool $v2): \SimpleXMLElement
+    {
+        $response = $this->handler->list($this->auth(), 'my-bucket', $query, $v2);
+        self::assertSame(200, $response->status);
+
+        return new \SimpleXMLElement($response->body);
+    }
+
+    /** @return list<string> */
+    private static function keys(\SimpleXMLElement $xml): array
+    {
+        $keys = [];
+        foreach ($xml->Contents as $object) {
+            $keys[] = (string) $object->Key;
+        }
+
+        return $keys;
+    }
+
+    /** @return list<string> */
+    private static function prefixes(\SimpleXMLElement $xml): array
+    {
+        $prefixes = [];
+        foreach ($xml->CommonPrefixes as $common) {
+            $prefixes[] = (string) $common->Prefix;
+        }
+
+        return $prefixes;
     }
 
     private function auth(): AuthContext

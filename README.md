@@ -141,6 +141,9 @@ composer install --no-dev        # or copy vendor/ from your dev machine
 3. Log in as administrator and create a user with a storage quota
 4. Sign in as the user, create a private bucket, and create a bucket-scoped API key
 5. Point any S3 client at your domain — **path-style**, custom endpoint
+6. Optional: if you will use [object webhooks](https://github.com/mattj65817/php-s3/blob/web/src/content/docs/docs/webhooks.md), add a cron job that runs
+   the delivery worker (every minute recommended); see
+   [the webhooks guide](https://github.com/mattj65817/php-s3/blob/web/src/content/docs/docs/webhooks.md#1-schedule-the-delivery-worker-cron).
 
 The user **File Manager** lets account owners upload, copy, download, and delete their
 objects. The upload form's **Folder** field accepts a bucket-relative path such as
@@ -328,44 +331,17 @@ php cli/php-s3.php webhook:deliver      # deliver due webhook events
 
 ### Object webhooks
 
-Open **Create or manage webhooks** at the bottom of **Admin shortcuts**. Each webhook
-has its own URL, selected buckets and PUT/GET/DELETE events, bearer token, and optional
-case-sensitive key prefix/suffix (both must match when supplied). Administrators can
-subscribe to any bucket; each administrator manages their own webhooks. Deleting a
-webhook also removes its queued events, but cannot recall an HTTP request already in flight.
+php-s3 can POST MinIO-style JSON events to your applications when objects are written,
+read, or deleted. Administrators create webhooks under **Create or manage webhooks** in
+**Admin shortcuts**; each has its own URL, buckets, PUT/GET/DELETE events, bearer
+token (stored encrypted), and optional key prefix/suffix. Events are queued in the
+database and sent by `php cli/php-s3.php webhook:deliver`, which you schedule with cron
+after installation (every minute recommended). Failed deliveries are retried after
+5 minutes, then every 15 minutes, until 24 hours after the first attempt.
 
-Existing installations must run `php cli/php-s3.php migrate` before using this feature.
-Configure a hosting cron job every minute, using absolute paths:
-
-```cron
-* * * * * /usr/bin/php /path/to/php-s3/cli/php-s3.php webhook:deliver
-```
-
-The worker POSTs JSON with `Authorization: Bearer <token>` (the token is sent verbatim;
-if a receiver expects base64, supply the already-encoded token). Prefer HTTPS: HTTP
-exposes the token in transit. Stored tokens reuse the access-key AES-256-GCM encryption
-and the master `secret_key` outside the web root; tokens are not displayed or logged.
-Outbound HTTP/HTTPS stream wrappers (`allow_url_fopen`) and network access are required.
-Only trusted administrators can configure targets, including private-network URLs.
-Redirects are not followed, and TLS certificates are verified.
-
-Bodies follow MinIO's `EventName`, `Key`, `Records` envelope and S3 record structure.
-`Records[].s3.object.key` is percent-encoded (including slashes and spaces), while
-top-level `Key` is `bucket/decoded-key`. PUT subscriptions receive `s3:ObjectCreated:Put`,
-`s3:ObjectCreated:Copy`, and `s3:ObjectCreated:CompleteMultipartUpload`; GET receives
-`s3:ObjectAccessed:Get` (including range reads, excluding HEAD/304); DELETE receives
-`s3:ObjectRemoved:Delete` for existing objects, including batch deletes. Browser
-uploads/copies/deletes also enqueue events; download/share links emit GET when fetched.
-Unlike MinIO, `eventSource` identifies `php-s3:s3`, principals identify the signing
-access key (or browser user), and MinIO-only deployment/origin fields are omitted.
-
-No outgoing delivery occurs on the object request path. Queued events are attempted
-on the next cron run; non-2xx responses and transport failures retry after 2, 4, 8, ...
-minutes, and undelivered events are abandoned after 24 hours from creation. The worker
-handles up to 100 events per run (`--limit=1` through `--limit=1000`); tune cron capacity
-for your traffic. Delivery is at least once, not ordered: receivers should deduplicate
-using `Records[].s3.object.sequencer`, which remains unchanged across retries.
-Failures/expiry are logged without tokens or response bodies.
+See **[the webhooks guide](https://github.com/mattj65817/php-s3/blob/web/src/content/docs/docs/webhooks.md)** for cron setup, the exact HTTP request and body
+formats, receiver implementation guidance, and step-by-step admin UI instructions.
+Existing installations must run `php cli/php-s3.php migrate` first.
 
 The webhook integration tests exercise a real MySQL/MariaDB schema and local HTTP
 receiver. To run them, set `PHPS3_WEBHOOK_TEST_DSN` to a test server DSN (for example

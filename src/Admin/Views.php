@@ -499,7 +499,7 @@ CSS;
             <label for="webhook-suffix">Key suffix (optional)</label><input id="webhook-suffix" name="key_suffix" class="mono">
             <p class="hint">Case-sensitive literal filters on the decoded key; both must match when provided. PUT includes copies and completed multipart uploads. GET excludes HEAD and 304 responses.</p>
             <button type="submit"' . ($buckets === [] ? ' disabled' : '') . '>Create webhook</button></form></section>
-            <section class="panel"><h2>Delivery</h2><p>Configure cron to run <code>php cli/php-s3.php webhook:deliver</code> every minute. Events are queued immediately, failed POSTs retry after 2 minutes with exponential backoff, and undelivered events expire after 24 hours. Any 2xx response acknowledges delivery. Delivery is at least once; consumers should deduplicate using the sequencer.</p></section>'));
+            <section class="panel"><h2>Delivery</h2><p>Webhook events are sent by <code>php cli/php-s3.php webhook:deliver</code>, which must be scheduled with cron after installation (every minute recommended; adjust for your environment). Events are queued immediately. A failed POST is retried after 5 minutes, then every 15 minutes; no attempt is made once 24 hours have passed since the first attempt. Any 2xx response acknowledges delivery. Delivery is at least once; consumers should deduplicate using the sequencer.</p></section>'));
     }
 
     public static function files(array $user, array $buckets, string $selected, array $objects, string $csrf, string $prefix = '', array $prefixes = []): Response

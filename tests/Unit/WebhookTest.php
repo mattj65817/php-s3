@@ -50,7 +50,7 @@ final class WebhookTest extends TestCase
             CREATE TABLE webhook_queue (id INTEGER PRIMARY KEY AUTOINCREMENT,
                 webhook_id INTEGER REFERENCES webhooks(id) ON DELETE CASCADE, body TEXT, created_at INTEGER,
                 next_attempt INTEGER, attempts INTEGER DEFAULT 0, locked_until INTEGER DEFAULT 0,
-                lock_token TEXT, last_status INTEGER);
+                lock_token TEXT, last_status INTEGER, first_attempt_at INTEGER);
         ');
         $this->crypto = new Crypto(str_repeat('ab', 32));
         $this->hooks = new WebhookRepository($this->db, $this->crypto);
@@ -125,29 +125,50 @@ final class WebhookTest extends TestCase
         self::assertSame([], $this->db->all('SELECT * FROM webhook_buckets'));
     }
 
-    public function testWorkerRetriesAtTwoFourEightMinutesKeepsBodyAndStopsAt24Hours(): void
+    public function testWorkerRetriesAfterFiveThenEveryFifteenMinutesUntil24HoursAfterFirstAttempt(): void
     {
         $this->create();
         $this->queue();
-        $job = $this->db->one('SELECT * FROM webhook_queue');
-        $start = (int) $job['created_at'];
+        // The 24-hour window starts at the first attempt, even if the worker first runs much later.
+        $first = (int) $this->db->one('SELECT created_at FROM webhook_queue')['created_at'] + 2 * 86400;
         $requests = [];
         $worker = new Worker($this->db, $this->crypto, function (string $url, string $token, string $body) use (&$requests): int {
             $requests[] = [$url, $token, $body];
             return 503;
         });
-        $now = $start;
-        foreach ([120, 240, 480] as $delay) {
-            self::assertSame(1, $worker->run(100, $now)['failed']);
+        $now = $first;
+        $times = [];
+        while (true) {
+            if ($times !== []) {
+                self::assertSame(['delivered' => 0, 'failed' => 0, 'abandoned' => 0], $worker->run(100, $now - 1));
+            }
+            $times[] = $now;
+            $result = $worker->run(100, $now);
             $row = $this->db->one('SELECT * FROM webhook_queue');
-            self::assertSame($now + $delay, (int) $row['next_attempt']);
-            self::assertSame(0, $worker->run(100, $now + $delay - 1)['failed']);
-            $now += $delay;
+            if ($row === null) {
+                self::assertSame(['delivered' => 0, 'failed' => 0, 'abandoned' => 1], $result);
+                break;
+            }
+            self::assertSame(1, $result['failed']);
+            self::assertSame($first, (int) $row['first_attempt_at']);
+            $now = (int) $row['next_attempt'];
         }
-        self::assertSame($requests[0], $requests[1]);
+        self::assertSame($first + 300, $times[1]);
+        self::assertSame($first + 1200, $times[2]);
+        self::assertSame($first + 85800, end($times));
+        self::assertCount(97, $requests);
+        self::assertSame($requests[0], $requests[96]);
         self::assertSame('dGVzdC10b2tlbg==', $requests[0][1]);
-        self::assertSame(1, $worker->run(100, $start + 86400)['abandoned']);
-        self::assertCount(3, $requests);
+    }
+
+    public function testLeftoverEventIsDiscardedWithoutAttempt24HoursAfterFirstAttempt(): void
+    {
+        $this->create();
+        $this->queue();
+        $start = (int) $this->db->one('SELECT created_at FROM webhook_queue')['created_at'];
+        $this->db->run('UPDATE webhook_queue SET first_attempt_at = ?, next_attempt = ?', [$start, $start + 86400]);
+        $worker = new Worker($this->db, $this->crypto, static fn (): int => self::fail('No attempt may start after 24 hours.'));
+        self::assertSame(['delivered' => 0, 'failed' => 0, 'abandoned' => 1], $worker->run(100, $start + 86400));
         self::assertSame([], $this->db->all('SELECT * FROM webhook_queue'));
     }
 
@@ -162,7 +183,7 @@ final class WebhookTest extends TestCase
             return 401;
         });
         self::assertSame(1, $first->run(100, $start)['failed']);
-        self::assertSame(1, $second->run(100, $start + 120)['delivered']);
+        self::assertSame(1, $second->run(100, $start + 300)['delivered']);
         self::assertSame([], $this->db->all('SELECT * FROM webhook_queue'));
     }
 
@@ -181,7 +202,7 @@ final class WebhookTest extends TestCase
             $called = true;
             return 202;
         });
-        self::assertSame(1, $worker->run(100, $start + 120)['failed']);
+        self::assertSame(1, $worker->run(100, $start + 300)['failed']);
         self::assertFalse($called);
         self::assertSame(2, (int) $this->db->one('SELECT attempts FROM webhook_queue')['attempts']);
     }

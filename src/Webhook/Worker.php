@@ -45,11 +45,11 @@ final class Worker
         for ($i = 0; $i < $limit; $i++) {
             $time = $now ?? time();
             $counts['abandoned'] += $this->db->run(
-                'DELETE FROM webhook_queue WHERE created_at <= ? AND locked_until <= ?',
+                'DELETE FROM webhook_queue WHERE first_attempt_at <= ? AND locked_until <= ?',
                 [$time - 86400, $time],
             )->rowCount();
             $row = $this->db->one(
-                'SELECT id FROM webhook_queue WHERE next_attempt <= ? AND locked_until <= ? AND created_at > ? ORDER BY next_attempt, id LIMIT 1',
+                'SELECT id FROM webhook_queue WHERE next_attempt <= ? AND locked_until <= ? AND (first_attempt_at IS NULL OR first_attempt_at > ?) ORDER BY next_attempt, id LIMIT 1',
                 [$time, $time, $time - 86400],
             );
             if ($row === null) {
@@ -57,8 +57,8 @@ final class Worker
             }
             $token = bin2hex(random_bytes(16));
             if ($this->db->run(
-                'UPDATE webhook_queue SET locked_until = ?, lock_token = ? WHERE id = ? AND locked_until <= ? AND next_attempt <= ?',
-                [$time + 60, $token, $row['id'], $time, $time],
+                'UPDATE webhook_queue SET locked_until = ?, lock_token = ?, first_attempt_at = COALESCE(first_attempt_at, ?) WHERE id = ? AND locked_until <= ? AND next_attempt <= ?',
+                [$time + 60, $token, $time, $row['id'], $time, $time],
             )->rowCount() === 0) {
                 continue;
             }
@@ -82,7 +82,13 @@ final class Worker
             } else {
                 $attempts = (int) $job['attempts'] + 1;
                 $finished = $now ?? time();
-                $next = min($finished + 120 * (2 ** min($attempts - 1, 10)), (int) $job['created_at'] + 86400);
+                // First retry after 5 minutes, then every 15; no attempt starts 24 hours or more after the first.
+                $next = $finished + ($attempts === 1 ? 300 : 900);
+                if ($next >= (int) $job['first_attempt_at'] + 86400) {
+                    $this->db->run('DELETE FROM webhook_queue WHERE id = ? AND lock_token = ?', [$job['id'], $token]);
+                    $counts['abandoned']++;
+                    continue;
+                }
                 $this->db->run(
                     'UPDATE webhook_queue SET attempts = ?, next_attempt = ?, locked_until = 0, lock_token = NULL, last_status = ? WHERE id = ? AND lock_token = ?',
                     [$attempts, $next, $status, $job['id'], $token],
@@ -92,7 +98,7 @@ final class Worker
             }
         }
         if ($counts['abandoned'] > 0) {
-            Logger::error('webhook deliveries abandoned after 24 hours', ['count' => $counts['abandoned']]);
+            Logger::error('webhook deliveries abandoned 24 hours after the first attempt', ['count' => $counts['abandoned']]);
         }
         return $counts;
     }

@@ -237,6 +237,11 @@ CREATE TABLE webhook_queue (
   CONSTRAINT fk_webhook_queue_hook FOREIGN KEY (webhook_id) REFERENCES webhooks (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 SQL,
+
+        // v8 — the 24-hour delivery window starts at the first attempt, not at queueing.
+        8 => <<<'SQL'
+ALTER TABLE webhook_queue ADD COLUMN first_attempt_at BIGINT NULL;
+SQL,
     ];
 
     public function __construct(private readonly Database $db)

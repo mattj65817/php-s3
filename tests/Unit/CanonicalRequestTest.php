@@ -117,6 +117,8 @@ final class CanonicalRequestTest extends TestCase
         self::assertSame('q=hello%20world', CanonicalRequest::canonicalQueryString('q=hello+world'));
         // decode-then-reencode defeats encoding confusion (%20 vs '+')
         self::assertSame('q=hello%20world', CanonicalRequest::canonicalQueryString('q=hello%20world'));
+        // '%2B' is a literal '+' and must not become a space
+        self::assertSame('a%2Bb=c%2Bd', CanonicalRequest::canonicalQueryString('a%2Bb=c%2Bd'));
         // bare key (no '=')
         self::assertSame('uploads=', CanonicalRequest::canonicalQueryString('uploads'));
         // prefix filter: prefix value keeps '/': rawurlencode gives %2F which is fine for canonical form

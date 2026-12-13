@@ -32,6 +32,7 @@ use PhpS3\Meta\MultipartRepository;
 use PhpS3\Meta\ObjectRepository;
 use PhpS3\Meta\QuotaRepository;
 use PhpS3\Meta\UserRepository;
+use PhpS3\Meta\WebhookRepository;
 use PhpS3\S3\Exception\S3Exception;
 use PhpS3\S3\Handlers\BucketHandler;
 use PhpS3\S3\Handlers\ListHandler;
@@ -250,7 +251,7 @@ final class Kernel
             return new \PhpS3\Admin\AdminKernel();
         }
 
-        return new \PhpS3\Admin\AdminKernel($this->db(), $this->users(), $this->accessKeys(), $this->buckets(), $this->objects(), $this->storage(), $this->quota());
+        return new \PhpS3\Admin\AdminKernel($this->db(), $this->users(), $this->accessKeys(), $this->buckets(), $this->objects(), $this->storage(), $this->quota(), $this->webhooks());
     }
 
     private function services(): object
@@ -260,9 +261,9 @@ final class Kernel
             $service = new ServiceHandler($this->buckets(), $this->users(), $storage);
             $bucket = new BucketHandler($this->buckets(), $this->objects(), $storage, (int) ($this->config['max_buckets'] ?? 100));
             $responder = new ObjectResponder($storage);
-            $object = new ObjectHandler($this->buckets(), $this->objects(), $storage, $responder, $this->maxObjectBytes(), $this->quota());
+            $object = new ObjectHandler($this->buckets(), $this->objects(), $storage, $responder, $this->maxObjectBytes(), $this->quota(), $this->webhooks());
             $list = new ListHandler($this->buckets(), $this->objects());
-            $multipart = new MultipartHandler($this->buckets(), $this->objects(), $this->multipartUploads(), $storage, $this->maxObjectBytes(), $this->quota());
+            $multipart = new MultipartHandler($this->buckets(), $this->objects(), $this->multipartUploads(), $storage, $this->maxObjectBytes(), $this->quota(), $this->webhooks());
 
             $this->services = (object) compact('service', 'bucket', 'object', 'list', 'multipart');
         }
@@ -329,6 +330,11 @@ final class Kernel
     private function audit(): \PhpS3\Admin\AuditLog
     {
         return new \PhpS3\Admin\AuditLog($this->db());
+    }
+
+    private function webhooks(): WebhookRepository
+    {
+        return new WebhookRepository($this->db(), Crypto::fromAppConfig());
     }
 
     private function maxObjectBytes(): int

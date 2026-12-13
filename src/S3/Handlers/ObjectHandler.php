@@ -27,6 +27,7 @@ use PhpS3\Http\Response;
 use PhpS3\Meta\BucketRepository;
 use PhpS3\Meta\ObjectRepository;
 use PhpS3\Meta\QuotaRepository;
+use PhpS3\Meta\WebhookRepository;
 use PhpS3\S3\Exception\S3Exception;
 use PhpS3\S3\ChunkedDecoder;
 use PhpS3\S3\KeySanitizer;
@@ -47,6 +48,7 @@ final class ObjectHandler
         private readonly ObjectResponder $responder,
         private readonly int $maxObjectBytes,
         private readonly ?QuotaRepository $quota = null,
+        private readonly ?WebhookRepository $webhooks = null,
     ) {
     }
 
@@ -57,9 +59,9 @@ final class ObjectHandler
         return match ($op) {
             S3Operation::ObjectPut => $this->put($request, $auth, $bucket, (int) $bucketRow['id'], (string) $key),
             S3Operation::ObjectCopy => $this->copy($request, $auth, $bucket, (int) $bucketRow['id'], (string) $key),
-            S3Operation::ObjectGet => $this->get($request, $bucket, (int) $bucketRow['id'], (string) $key, false),
-            S3Operation::ObjectHead => $this->get($request, $bucket, (int) $bucketRow['id'], (string) $key, true),
-            S3Operation::ObjectDelete => $this->delete($auth, $bucket, (int) $bucketRow['id'], (string) $key),
+            S3Operation::ObjectGet => $this->get($request, $auth, $bucket, (int) $bucketRow['id'], (string) $key, false),
+            S3Operation::ObjectHead => $this->get($request, $auth, $bucket, (int) $bucketRow['id'], (string) $key, true),
+            S3Operation::ObjectDelete => $this->delete($request, $auth, $bucket, (int) $bucketRow['id'], (string) $key),
             S3Operation::ObjectsDelete => $this->deleteObjects($request, $auth, $bucket, (int) $bucketRow['id']),
             default => throw S3Exception::methodNotAllowed(),
         };
@@ -203,6 +205,9 @@ final class ObjectHandler
         }
         $this->releaseObjectReservation($auth->ownerId, $reservationId);
 
+        $this->webhooks?->enqueue($request, 'PUT', 's3:ObjectCreated:Put', $bucket, $key, $auth->accessKeyId, [
+            'size' => $staged->size, 'etag' => $staged->md5, 'content_type' => $contentType, 'user_metadata' => $userMetadata,
+        ]);
         return Response::make(200, '', [
             'ETag' => '"' . $staged->md5 . '"',
             'x-amz-request-id' => $request->requestId,
@@ -324,30 +329,38 @@ final class ObjectHandler
 
         $body = Xml::copyObjectResult($staged->md5, gmdate('Y-m-d\TH:i:s.000\Z'));
 
+        $this->webhooks?->enqueue($request, 'PUT', 's3:ObjectCreated:Copy', $bucket, $key, $auth->accessKeyId, [
+            'size' => $staged->size, 'etag' => $staged->md5, 'content_type' => $metadata['content_type'], 'user_metadata' => $metadata['user_metadata'],
+        ]);
         return Response::make(200, $body, ['Content-Type' => 'application/xml']);
     }
 
     /* ----------------------------------------------------------- GET */
 
-    private function get(Request $request, string $bucket, int $bucketId, string $key, bool $head): Response
+    private function get(Request $request, AuthContext $auth, string $bucket, int $bucketId, string $key, bool $head): Response
     {
         $object = $this->objects->get($bucketId, $key);
         if ($object === null) {
             throw S3Exception::noSuchKey($key);
         }
 
-        return $this->responder->get($request, $object, $head);
+        $response = $this->responder->get($request, $object, $head);
+        if (!$head && in_array($response->status, [200, 206], true)) {
+            $this->webhooks?->enqueue($request, 'GET', 's3:ObjectAccessed:Get', $bucket, $key, $auth->accessKeyId, $object, $response->headers);
+        }
+        return $response;
     }
 
     /* -------------------------------------------------------- DELETE */
 
-    private function delete(AuthContext $auth, string $bucket, int $bucketId, string $key): Response
+    private function delete(Request $request, AuthContext $auth, string $bucket, int $bucketId, string $key): Response
     {
         $path = $this->quota === null
             ? $this->objects->take($bucketId, $key)
             : $this->quota->takeObject($auth->ownerId, $bucketId, $key, fn (): ?string => $this->objects->take($bucketId, $key));
         if ($path !== null) {
             $this->storage->delete($bucket, $path);
+            $this->webhooks?->enqueue($request, 'DELETE', 's3:ObjectRemoved:Delete', $bucket, $key, $auth->accessKeyId);
         }
 
         // S3 DELETE is idempotent: missing key still returns 204.
@@ -374,6 +387,7 @@ final class ObjectHandler
                     : $this->quota->takeObject($auth->ownerId, $bucketId, $key, fn (): ?string => $this->objects->take($bucketId, $key));
                 if ($path !== null) {
                     $this->storage->delete($bucket, $path);
+                    $this->webhooks?->enqueue($request, 'DELETE', 's3:ObjectRemoved:Delete', $bucket, $key, $auth->accessKeyId);
                 }
                 // Missing keys are reported as Deleted too (S3 is idempotent here).
                 if (!$parsed['quiet']) {

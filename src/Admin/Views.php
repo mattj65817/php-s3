@@ -179,6 +179,7 @@ input.mono { font-family: var(--mono); }
 .row button { flex: 0 0 auto; }
 .command-form { display: flex; gap: .6rem; align-items: end; }
 .command-form input { flex: 1; margin: 0; }
+.command-form .upload-field { flex: 1; min-width: 0; }
 .command-form .btn { flex: 0 0 auto; }
 fieldset { border: 0; padding: 0; margin: 0 0 1.1rem; }
 legend { font: 600 .72rem var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--faint); margin-bottom: .7rem; padding: 0; }
@@ -442,6 +443,7 @@ CSS;
                     <a class="action-link" href="/_admin/storage"><span>Review storage and quotas</span><span>Open →</span></a>
                     <a class="action-link" href="/_admin/security"><span>Review credentials</span><span>Open →</span></a>
                     <a class="action-link" href="/_admin/audit"><span>Inspect audit logs</span><span>Open →</span></a>
+                    <a class="action-link" href="/_admin/webhooks"><span>Create or manage webhooks</span><span>Open →</span></a>
                 </div></section>
                 <section class="panel"><h2>System status</h2><dl class="system-list">
                     <div><dt>PHP version</dt><dd>' . self::e((string) ($info['php'] ?? 'Unknown')) . '</dd></div>
@@ -455,6 +457,51 @@ CSS;
     }
 
     /** @param list<array<string, mixed>> $buckets @param list<array<string, mixed>> $objects @param list<string> $prefixes */
+    public static function webhooks(array $user, array $webhooks, array $buckets, string $csrf): Response
+    {
+        $flash = $_SESSION['flash'] ?? null;
+        unset($_SESSION['flash']);
+        $rows = '';
+        foreach ($webhooks as $hook) {
+            $rows .= '<tr><td class="mono">' . self::e((string) $hook['url']) . '</td>'
+                . '<td class="mono">' . self::e(implode(', ', $hook['buckets'])) . '</td>'
+                . '<td>' . self::e((string) $hook['events']) . '</td>'
+                . '<td class="mono">Prefix: ' . self::e((string) $hook['key_prefix']) . '<br>Suffix: ' . self::e((string) $hook['key_suffix']) . '</td>'
+                . '<td>Bearer token stored encrypted</td><td class="num">' . (int) $hook['pending'] . '</td>'
+                . '<td class="actions"><form method="post" action="/_admin/webhooks"><input type="hidden" name="_csrf" value="' . self::e($csrf) . '">'
+                . '<input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="' . (int) $hook['id'] . '">'
+                . '<button class="danger small" onclick="return confirm(\'Delete this webhook and its queued events?\')">Delete</button></form></td></tr>';
+        }
+        if ($rows === '') {
+            $rows = '<tr><td colspan="7" class="empty">No webhooks yet.</td></tr>';
+        }
+        $options = '';
+        foreach ($buckets as $bucket) {
+            $options .= '<option value="' . (int) $bucket['id'] . '">' . self::e((string) $bucket['name']) . '</option>';
+        }
+        $events = '';
+        foreach (['PUT', 'GET', 'DELETE'] as $event) {
+            $events .= '<label><input type="checkbox" name="events[]" value="' . $event . '" style="width:auto"> ' . $event . '</label>';
+        }
+        return Response::html(200, self::layout('Webhooks — php-s3', '
+            <section class="page-head"><div><h1>Webhooks</h1><p class="muted">Send matching object events to your applications.</p></div><a class="btn secondary" href="/_admin">Dashboard</a></section>
+            ' . ($flash ? '<div class="flash" role="status">' . self::e((string) $flash) . '</div>' : '') . '
+            <section class="panel"><h2>Configured webhooks</h2><div class="table-scroll"><table><thead><tr><th>URL</th><th>Buckets</th><th>Events</th><th>Key filters</th><th>Authentication</th><th class="num">Queued</th><th>Actions</th></tr></thead><tbody>' . $rows . '</tbody></table></div></section>
+            <section class="panel"><h2>Create webhook</h2><form method="post" action="/_admin/webhooks" autocomplete="off">
+            <input type="hidden" name="_csrf" value="' . self::e($csrf) . '"><input type="hidden" name="action" value="create">
+            <label for="webhook-url">Webhook URL</label><input id="webhook-url" type="url" name="url" required maxlength="2048" placeholder="https://example.com/storage/events">
+            <label for="webhook-buckets">Buckets</label><select id="webhook-buckets" name="buckets[]" multiple required size="' . max(2, min(6, count($buckets))) . '">' . $options . '</select>
+            <p class="hint">Choose one or more buckets. Administrators can subscribe to any bucket.</p>
+            <fieldset><legend>Event types (select at least one)</legend>' . $events . '</fieldset>
+            <label for="webhook-token">Bearer token</label><input id="webhook-token" type="password" name="token" required maxlength="4096" autocomplete="new-password">
+            <p class="hint">Sent verbatim as Authorization: Bearer &lt;token&gt;. Use HTTPS to protect the token in transit. Tokens are never displayed again.</p>
+            <label for="webhook-prefix">Key prefix (optional)</label><input id="webhook-prefix" name="key_prefix" class="mono">
+            <label for="webhook-suffix">Key suffix (optional)</label><input id="webhook-suffix" name="key_suffix" class="mono">
+            <p class="hint">Case-sensitive literal filters on the decoded key; both must match when provided. PUT includes copies and completed multipart uploads. GET excludes HEAD and 304 responses.</p>
+            <button type="submit"' . ($buckets === [] ? ' disabled' : '') . '>Create webhook</button></form></section>
+            <section class="panel"><h2>Delivery</h2><p>Configure cron to run <code>php cli/php-s3.php webhook:deliver</code> every minute. Events are queued immediately, failed POSTs retry after 2 minutes with exponential backoff, and undelivered events expire after 24 hours. Any 2xx response acknowledges delivery. Delivery is at least once; consumers should deduplicate using the sequencer.</p></section>'));
+    }
+
     public static function files(array $user, array $buckets, string $selected, array $objects, string $csrf, string $prefix = '', array $prefixes = []): Response
     {
         $flash = $_SESSION['flash'] ?? null;
@@ -515,10 +562,12 @@ CSS;
         }
 
         $upload = $selected === '' ? '' : '<div class="panel"><div class="command-head"><h2>Upload a file</h2>'
-            . '<p class="hint">Uploads into <code>' . self::e($prefix !== '' ? $prefix : $selected) . '</code>; the file name becomes its object key.</p></div>'
+            . '<p class="hint">Folder is a bucket-relative path. Leave it empty for the bucket root; a trailing slash is optional.</p></div>'
             . '<form id="upload-form" method="post" action="/_admin/files" enctype="multipart/form-data" class="command-form">'
-            . '<input type="hidden" name="_csrf" value="' . self::e($csrf) . '"><input type="hidden" name="bucket" value="' . self::e($selected) . '">' . $prefixField
-            . '<input type="hidden" name="action" value="upload"><input id="f-file" type="file" name="file" required aria-label="Choose file">'
+            . '<input type="hidden" name="_csrf" value="' . self::e($csrf) . '"><input type="hidden" name="bucket" value="' . self::e($selected) . '">'
+            . '<input type="hidden" name="action" value="upload">'
+            . '<div class="upload-field"><label for="f-folder">Folder</label><input id="f-folder" type="text" name="prefix" value="' . self::e($prefix) . '" class="mono" placeholder="path/to/folder/" autocapitalize="none" spellcheck="false"></div>'
+            . '<div class="upload-field"><label for="f-file">Choose file</label><input id="f-file" type="file" name="file" required aria-label="Choose file"></div>'
             . '<button type="submit" class="btn" id="upload-btn">Upload</button></form>'
             . '<div id="drop" class="dropzone">Drop a file here or choose it above.</div>'
             . '<progress id="progress" max="100" value="0" hidden></progress><p id="upload-status" class="hint" role="status"></p></div>';
@@ -836,7 +885,10 @@ CSS;
                 . '</td></tr>';
         }
         if ($rows === '') $rows = '<tr><td colspan="4" class="empty">' . ($selected === '' ? 'Choose a bucket to browse.' : 'This location is empty. Upload a file to begin.') . '</td></tr>';
-        $upload = $selected === '' ? '' : '<form id="upload-form" method="post" action="/_console/files" enctype="multipart/form-data" class="panel"><input type="hidden" name="_csrf" value="' . self::e($csrf) . '"><input type="hidden" name="action" value="upload"><input type="hidden" name="bucket" value="' . self::e($selected) . '"><input type="hidden" name="prefix" value="' . self::e($prefix) . '"><label for="f-file">Upload files into ' . self::e($prefix ?: $selected) . '</label><input id="f-file" type="file" name="file" required><div id="drop" class="dropzone">Drop a file here or choose it above.</div><progress id="progress" max="100" value="0" hidden></progress><p id="upload-status" class="hint" role="status"></p><button id="upload-btn">Upload</button><p class="hint">Uploads are subject to this account’s storage quota and host upload limits.</p></form>';
+        $upload = $selected === '' ? '' : '<form id="upload-form" method="post" action="/_console/files" enctype="multipart/form-data" class="panel"><input type="hidden" name="_csrf" value="' . self::e($csrf) . '"><input type="hidden" name="action" value="upload"><input type="hidden" name="bucket" value="' . self::e($selected) . '">'
+            . '<label for="f-folder">Folder</label><input id="f-folder" type="text" name="prefix" value="' . self::e($prefix) . '" class="mono" placeholder="path/to/folder/" autocapitalize="none" spellcheck="false">'
+            . '<p class="hint">Folder is a bucket-relative path. Leave it empty for the bucket root; a trailing slash is optional.</p>'
+            . '<label for="f-file">Choose file</label><input id="f-file" type="file" name="file" required><div id="drop" class="dropzone">Drop a file here or choose it above.</div><progress id="progress" max="100" value="0" hidden></progress><p id="upload-status" class="hint" role="status"></p><button id="upload-btn">Upload</button><p class="hint">Uploads are subject to this account’s storage quota and host upload limits.</p></form>';
         $picker = $buckets === []
             ? '<p><a class="btn" href="/_console/buckets">Create your first bucket</a></p>'
             : '<form method="get" action="/_console/files" class="command-form"><select name="bucket" aria-label="Bucket" onchange="this.form.submit()">' . $options . '</select><button class="secondary" type="submit">Open bucket</button></form>';
@@ -1028,7 +1080,7 @@ CSS;
             . 'if(form){form.addEventListener("submit",function(e){if(!window.XMLHttpRequest)return;e.preventDefault();'
             . 'var x=new XMLHttpRequest(),p=document.getElementById("progress"),file=i&&i.files[0];p.hidden=false;if(btn)btn.disabled=true;'
             . 'x.upload.onprogress=function(ev){if(ev.lengthComputable){p.value=Math.round(ev.loaded/ev.total*100);if(status&&file)status.textContent="Uploading "+file.name+" — "+p.value+"%";}};'
-            . 'x.onload=function(){if(x.status>=200&&x.status<400){location.reload();}else{if(btn)btn.disabled=false;if(status)status.textContent="Upload failed ("+x.status+"). Check your quota and host upload limit.";alert("Upload failed. Check your quota and host upload limit.");}};'
+            . 'x.onload=function(){if(x.status>=200&&x.status<400){location.assign(x.responseURL);}else{if(btn)btn.disabled=false;if(status)status.textContent="Upload failed ("+x.status+"). Check your quota and host upload limit.";alert("Upload failed. Check your quota and host upload limit.");}};'
             . 'x.onerror=function(){if(btn)btn.disabled=false;if(status)status.textContent="Upload failed. Check the connection and try again.";alert("Upload failed. Check the connection and try again.");};'
             . 'x.open("POST",form.getAttribute("action"));x.send(new FormData(form));});}'
             . '})();</script>';

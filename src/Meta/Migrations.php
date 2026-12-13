@@ -203,6 +203,40 @@ ALTER TABLE quota_reservations ADD COLUMN object_bucket_id INT UNSIGNED NULL;
 ALTER TABLE quota_reservations ADD COLUMN object_key VARBINARY(1024) NULL;
 CREATE INDEX idx_quota_reservation_object ON quota_reservations (owner_id, purpose, object_bucket_id);
 SQL,
+
+        7 => <<<'SQL'
+CREATE TABLE webhooks (
+  id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  owner_id        INT UNSIGNED NOT NULL,
+  url             TEXT NOT NULL,
+  token_encrypted BLOB NOT NULL,
+  events          VARCHAR(32) NOT NULL,
+  key_prefix      VARBINARY(1024) NOT NULL,
+  key_suffix      VARBINARY(1024) NOT NULL,
+  created_at      DATETIME NOT NULL,
+  CONSTRAINT fk_webhooks_owner FOREIGN KEY (owner_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE webhook_buckets (
+  webhook_id INT UNSIGNED NOT NULL,
+  bucket_id  INT UNSIGNED NOT NULL,
+  PRIMARY KEY (webhook_id, bucket_id),
+  CONSTRAINT fk_webhook_buckets_hook FOREIGN KEY (webhook_id) REFERENCES webhooks (id) ON DELETE CASCADE,
+  CONSTRAINT fk_webhook_buckets_bucket FOREIGN KEY (bucket_id) REFERENCES buckets (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE webhook_queue (
+  id           BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  webhook_id   INT UNSIGNED NOT NULL,
+  body         MEDIUMTEXT NOT NULL,
+  created_at   BIGINT NOT NULL,
+  next_attempt BIGINT NOT NULL,
+  attempts     INT UNSIGNED NOT NULL DEFAULT 0,
+  locked_until BIGINT NOT NULL DEFAULT 0,
+  lock_token   CHAR(32) NULL,
+  last_status  SMALLINT UNSIGNED NULL,
+  KEY idx_webhook_queue_due (next_attempt, locked_until),
+  CONSTRAINT fk_webhook_queue_hook FOREIGN KEY (webhook_id) REFERENCES webhooks (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+SQL,
     ];
 
     public function __construct(private readonly Database $db)

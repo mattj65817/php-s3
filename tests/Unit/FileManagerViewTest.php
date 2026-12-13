@@ -94,6 +94,32 @@ final class FileManagerViewTest extends TestCase
         self::assertStringNotContainsString('>albums/2024/beach.png</td>', $response->body);
     }
 
+    public function testUploadFolderFieldDefaultsToTheCurrentFolderInBothConsoles(): void
+    {
+        foreach (['', 'path/to/folder/', 'a&b/'] as $prefix) {
+            $admin = Views::files(
+                ['id' => 1, 'username' => 'admin'], [['name' => 'photos']], 'photos', [], 'csrf-token', $prefix,
+            );
+            $console = Views::consoleFiles(
+                ['id' => 9, 'username' => 'owner'], [['name' => 'photos']], 'photos', $prefix, [], [], 'csrf-token',
+            );
+            foreach ([$admin, $console] as $response) {
+                $dom = new \DOMDocument();
+                @$dom->loadHTML($response->body);
+                $xpath = new \DOMXPath($dom);
+                $fields = $xpath->query('//form[@id="upload-form"]//input[@name="prefix"]');
+                self::assertCount(1, $fields);
+                self::assertSame('text', $fields->item(0)->getAttribute('type'));
+                self::assertSame($prefix, $fields->item(0)->getAttribute('value'));
+                self::assertSame('f-folder', $fields->item(0)->getAttribute('id'));
+                self::assertStringContainsString('<label for="f-folder">Folder</label>', $response->body);
+                self::assertStringContainsString('a trailing slash is optional', $response->body);
+                self::assertStringContainsString('location.assign(x.responseURL)', $response->body);
+                self::assertStringNotContainsString('location.reload()', $response->body);
+            }
+        }
+    }
+
     public function testBothBrowsersAssociateObjectAndFolderSelectionsWithHiddenActions(): void
     {
         $objects = [['key' => 'docs/a&b.txt', 'size' => 7]];

@@ -143,7 +143,11 @@ composer install --no-dev        # or copy vendor/ from your dev machine
 5. Point any S3 client at your domain — **path-style**, custom endpoint
 
 The user **File Manager** lets account owners upload, copy, download, and delete their
-objects. Create a temporary one-hour share link for a file; it is signed with an enabled,
+objects. The upload form's **Folder** field accepts a bucket-relative path such as
+`path/to/folder/` (trailing slash optional); uploading `test.txt` produces the key
+`path/to/folder/test.txt`. It defaults to the folder currently being browsed; clear it
+to upload at the bucket root. Create a temporary one-hour share link for a file; it is
+signed with an enabled,
 read-authorized key scoped to that bucket. For S3 client setup, open **Connect** to copy
 the endpoint and configuration examples. No file or database is sent to a php-s3 service.
 
@@ -156,6 +160,46 @@ composer install
 php -S 127.0.0.1:8099 -t public public/index.php
 # open http://127.0.0.1:8099/install
 ```
+
+### Docker webhook test environment
+
+This local-only Compose stack includes php-s3, MariaDB, a worker that delivers queued
+events every minute, and an HTTP receiver that displays incoming JSON on its console:
+
+```bash
+docker compose -f compose.webhooks.yml up --build -d --wait
+docker compose -f compose.webhooks.yml logs -f receiver
+```
+
+Open **http://localhost:8099/_admin/login** and sign in as `admin` with password
+`webhook-test-admin`. The `datasets` bucket is created automatically. On **Create or
+manage webhooks**, select that bucket and your event types, enter URL
+`http://receiver:8080/storage/events` and bearer token `webhook-test-token`.
+Use the Docker service name, not `localhost`, for outgoing webhook URLs.
+Upload/delete files in the file manager; open/download an object to generate GET.
+The receiver prints the event body to stdout and acknowledges it with HTTP 202;
+it does not print the Authorization header.
+
+The receiver is also reachable from the host at **http://localhost:8098/storage/events**.
+Override `PHPS3_TEST_PORT`, `PHPS3_HOOK_PORT`, `PHPS3_TEST_ADMIN_USERNAME`,
+`PHPS3_TEST_ADMIN_PASSWORD`, or `PHPS3_WEBHOOK_TOKEN` in your shell before starting
+Compose. Admin credentials are seeded only when the account is first created.
+Both exposed ports bind to 127.0.0.1; these HTTP endpoints and development passwords
+are not appropriate for production.
+
+```bash
+docker compose -f compose.webhooks.yml exec app php cli/php-s3.php key:create --owner=1 --buckets=datasets
+docker compose -f compose.webhooks.yml logs -f worker   # delivery results
+docker compose -f compose.webhooks.yml down            # keep data for next run
+# Optional reset: the following permanently removes this stack's test data:
+docker compose -f compose.webhooks.yml down -v
+```
+
+S3 clients use endpoint `http://localhost:8099`, region `us-east-1`, path-style URLs,
+and the credentials returned by `key:create` (or created in the admin panel).
+The named volumes retain the database, object data, and encryption key across restarts.
+Rebuild with `up --build -d --wait` after changing PHP source; no source directories
+or existing configuration files are mounted into the test app.
 
 ### Use it with the official AWS SDK for PHP
 
@@ -279,7 +323,55 @@ php cli/php-s3.php migrate              # apply schema migrations (idempotent)
 php cli/php-s3.php doctor               # environment / config health check
 php cli/php-s3.php gc                   # purge expired multipart uploads + temp files
 php cli/php-s3.php key:create --owner=1 --buckets='*' --description=ci
+php cli/php-s3.php webhook:deliver      # deliver due webhook events
 ```
+
+### Object webhooks
+
+Open **Create or manage webhooks** at the bottom of **Admin shortcuts**. Each webhook
+has its own URL, selected buckets and PUT/GET/DELETE events, bearer token, and optional
+case-sensitive key prefix/suffix (both must match when supplied). Administrators can
+subscribe to any bucket; each administrator manages their own webhooks. Deleting a
+webhook also removes its queued events, but cannot recall an HTTP request already in flight.
+
+Existing installations must run `php cli/php-s3.php migrate` before using this feature.
+Configure a hosting cron job every minute, using absolute paths:
+
+```cron
+* * * * * /usr/bin/php /path/to/php-s3/cli/php-s3.php webhook:deliver
+```
+
+The worker POSTs JSON with `Authorization: Bearer <token>` (the token is sent verbatim;
+if a receiver expects base64, supply the already-encoded token). Prefer HTTPS: HTTP
+exposes the token in transit. Stored tokens reuse the access-key AES-256-GCM encryption
+and the master `secret_key` outside the web root; tokens are not displayed or logged.
+Outbound HTTP/HTTPS stream wrappers (`allow_url_fopen`) and network access are required.
+Only trusted administrators can configure targets, including private-network URLs.
+Redirects are not followed, and TLS certificates are verified.
+
+Bodies follow MinIO's `EventName`, `Key`, `Records` envelope and S3 record structure.
+`Records[].s3.object.key` is percent-encoded (including slashes and spaces), while
+top-level `Key` is `bucket/decoded-key`. PUT subscriptions receive `s3:ObjectCreated:Put`,
+`s3:ObjectCreated:Copy`, and `s3:ObjectCreated:CompleteMultipartUpload`; GET receives
+`s3:ObjectAccessed:Get` (including range reads, excluding HEAD/304); DELETE receives
+`s3:ObjectRemoved:Delete` for existing objects, including batch deletes. Browser
+uploads/copies/deletes also enqueue events; download/share links emit GET when fetched.
+Unlike MinIO, `eventSource` identifies `php-s3:s3`, principals identify the signing
+access key (or browser user), and MinIO-only deployment/origin fields are omitted.
+
+No outgoing delivery occurs on the object request path. Queued events are attempted
+on the next cron run; non-2xx responses and transport failures retry after 2, 4, 8, ...
+minutes, and undelivered events are abandoned after 24 hours from creation. The worker
+handles up to 100 events per run (`--limit=1` through `--limit=1000`); tune cron capacity
+for your traffic. Delivery is at least once, not ordered: receivers should deduplicate
+using `Records[].s3.object.sequencer`, which remains unchanged across retries.
+Failures/expiry are logged without tokens or response bodies.
+
+The webhook integration tests exercise a real MySQL/MariaDB schema and local HTTP
+receiver. To run them, set `PHPS3_WEBHOOK_TEST_DSN` to a test server DSN (for example
+`mysql:host=127.0.0.1;port=3306`), plus `PHPS3_WEBHOOK_TEST_USER` and
+`PHPS3_WEBHOOK_TEST_PASSWORD`, then run `composer test`. That account must be allowed
+to create/drop databases: each test creates and removes its own randomly named database.
 
 ## Testing
 

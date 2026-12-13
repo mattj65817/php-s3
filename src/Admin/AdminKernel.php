@@ -34,6 +34,7 @@ use PhpS3\Meta\QuotaRepository;
 use PhpS3\Meta\SessionRepository;
 use PhpS3\Meta\SettingsRepository;
 use PhpS3\Meta\UserRepository;
+use PhpS3\Meta\WebhookRepository;
 use PhpS3\S3\BucketNameValidator;
 use PhpS3\S3\KeySanitizer;
 use PhpS3\S3\Exception\S3Exception;
@@ -59,6 +60,7 @@ final class AdminKernel
         private readonly ?ObjectRepository $objects = null,
         private readonly ?StorageInterface $storage = null,
         private readonly ?QuotaRepository $quota = null,
+        private readonly ?WebhookRepository $webhooks = null,
     ) {
     }
 
@@ -123,6 +125,15 @@ final class AdminKernel
 
             if ($path === '/_admin' || $path === '/_admin/') {
                 return Views::dashboard($user, $this->buckets->allWithUsage(), $this->systemInfo());
+            }
+
+            if ($path === '/_admin/webhooks') {
+                if ($method === 'GET') {
+                    return Views::webhooks($user, $this->webhooks->allForOwner((int) $user['id']), $this->buckets->allWithUsage(), $this->csrf());
+                }
+                if ($method === 'POST') {
+                    return $this->webhookAction($request, $user);
+                }
             }
 
             if ($path === '/_admin/users') {
@@ -853,6 +864,50 @@ final class AdminKernel
         return Response::redirect(303, $user['role'] === 'admin' ? '/_admin/buckets' : '/_console/buckets');
     }
 
+    private function webhookAction(Request $request, array $user): Response
+    {
+        $this->requireCsrf($request);
+        $input = $this->parseForm($request);
+        try {
+            if (($input['action'] ?? '') === 'create') {
+                foreach (['url', 'token', 'key_prefix', 'key_suffix'] as $field) {
+                    if (!is_string($input[$field] ?? '')) {
+                        throw new \InvalidArgumentException('Invalid webhook form.');
+                    }
+                }
+                $buckets = $input['buckets'] ?? [];
+                $events = $input['events'] ?? [];
+                if (!is_array($buckets) || !is_array($events)) {
+                    throw new \InvalidArgumentException('Select buckets and event types.');
+                }
+                foreach ($buckets as $bucket) {
+                    if (!ctype_digit($bucket)) {
+                        throw new \InvalidArgumentException('Invalid bucket selection.');
+                    }
+                }
+                $id = $this->webhooks->create(
+                    (int) $user['id'], trim($input['url'] ?? ''), $input['token'] ?? '',
+                    array_map('intval', $buckets), $events, $input['key_prefix'] ?? '', $input['key_suffix'] ?? '',
+                );
+                $this->audit()->record('webhook.created', $user['id'], $user['username'], ['webhook_id' => $id], $request->remoteAddr, $request->header('user-agent'));
+                $_SESSION['flash'] = 'Webhook created.';
+            } elseif (($input['action'] ?? '') === 'delete') {
+                if (!is_string($input['id'] ?? null) || !ctype_digit($input['id'])
+                    || !$this->webhooks->delete((int) $input['id'], (int) $user['id'])
+                ) {
+                    throw new \InvalidArgumentException('Webhook not found.');
+                }
+                $this->audit()->record('webhook.deleted', $user['id'], $user['username'], ['webhook_id' => (int) $input['id']], $request->remoteAddr, $request->header('user-agent'));
+                $_SESSION['flash'] = 'Webhook and its queued events deleted.';
+            } else {
+                throw new \InvalidArgumentException('Invalid webhook action.');
+            }
+        } catch (\InvalidArgumentException $e) {
+            $_SESSION['flash'] = $e->getMessage();
+        }
+        return Response::redirect(303, '/_admin/webhooks');
+    }
+
     private function fileAction(Request $request, array $user): Response
     {
         $this->requireCsrf($request);
@@ -869,7 +924,12 @@ final class AdminKernel
             $action = (string) ($input['action'] ?? '');
             $key = trim((string) ($input['key'] ?? ''));
             if ($action === 'upload') {
-                $uploadedKey = $this->uploadFile($request, $bucket, $bucketName, (string) ($input['prefix'] ?? ''), (int) $user['id']);
+                $folder = $input['prefix'] ?? '';
+                if (!is_string($folder)) {
+                    throw new \InvalidArgumentException('Enter a valid folder path.');
+                }
+                $input['prefix'] = $folder === '' ? '' : rtrim($folder, '/') . '/';
+                $uploadedKey = $this->uploadFile($request, $bucket, $bucketName, $input['prefix'], (int) $user['id']);
                 $_SESSION['flash'] = 'File uploaded: ' . $uploadedKey . ' — use View to open it or Share link to get a download URL.';
             } elseif ($action === 'delete') {
                 KeySanitizer::validate($key);
@@ -917,6 +977,7 @@ final class AdminKernel
                 KeySanitizer::validate($sourceKey);
                 KeySanitizer::validate($targetKey);
                 $this->copyWebObject((int) $user['id'], $bucketName, (int) $bucket['id'], $sourceKey, $targetKey);
+                $this->webhooks?->enqueue($request, 'PUT', 's3:ObjectCreated:Copy', $bucketName, $targetKey, (string) $user['username'], $this->objects->get((int) $bucket['id'], $targetKey) ?? []);
                 $this->audit()->record('object.copy', $user['id'], $user['username'], ['bucket' => $bucketName, 'source' => $sourceKey, 'target' => $targetKey], $request->remoteAddr, $request->header('user-agent'));
                 $_SESSION['flash'] = 'Object copied.';
             } elseif ($action === 'download') {
@@ -987,6 +1048,7 @@ final class AdminKernel
             return false;
         }
         $this->storage->delete((string) $bucket['name'], $storagePath);
+        $this->webhooks?->enqueue($request, 'DELETE', 's3:ObjectRemoved:Delete', (string) $bucket['name'], $key, (string) $user['username']);
         $this->audit()->record('object.delete', $ownerId, $user['username'], [
             'bucket' => (string) $bucket['name'], 'key' => $key,
         ], $request->remoteAddr, $request->header('user-agent'));
@@ -1052,6 +1114,9 @@ final class AdminKernel
         }
         if ($ownerId !== null) { $this->releaseObjectQuota($ownerId, $reservationId); }
 
+        $this->webhooks?->enqueue($request, 'PUT', 's3:ObjectCreated:Put', $bucketName, $key, (string) ($_SESSION['username'] ?? $ownerId), [
+            'size' => $staged->size, 'etag' => $staged->md5, 'content_type' => $contentType, 'user_metadata' => [],
+        ]);
         return $key;
     }
 

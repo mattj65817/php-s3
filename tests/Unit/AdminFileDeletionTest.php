@@ -32,6 +32,7 @@ use PhpS3\Meta\ObjectRepository;
 use PhpS3\Meta\QuotaRepository;
 use PhpS3\Meta\SessionRepository;
 use PhpS3\Meta\UserRepository;
+use PhpS3\Meta\WebhookRepository;
 use PhpS3\Storage\LocalFilesystemStorage;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -44,6 +45,7 @@ final class AdminFileDeletionTest extends TestCase
     private Database $db;
     private AdminKernel $kernel;
     private LocalFilesystemStorage $storage;
+    private WebhookRepository $webhooks;
     private string $root;
 
     protected function setUp(): void
@@ -60,6 +62,9 @@ final class AdminFileDeletionTest extends TestCase
         $pdo->exec('CREATE TABLE quota_reservations (owner_id INTEGER, purpose TEXT, object_bucket_id INTEGER, object_key TEXT, replacement_bytes INTEGER, expires_at TEXT)');
         $pdo->exec('CREATE TABLE user_sessions (token_hash TEXT, user_id INTEGER, created_at TEXT, last_seen_at TEXT, ip_masked TEXT, ua_hash TEXT, revoked_at TEXT)');
         $pdo->exec('CREATE TABLE audit_log (id INTEGER PRIMARY KEY, event_at TEXT, event_type TEXT, user_id INTEGER, username TEXT, ip_masked TEXT, ua_hash TEXT, details_json TEXT)');
+        $pdo->exec('CREATE TABLE webhooks (id INTEGER PRIMARY KEY, owner_id INTEGER, url TEXT, token_encrypted BLOB, events TEXT, key_prefix TEXT, key_suffix TEXT, created_at TEXT)');
+        $pdo->exec('CREATE TABLE webhook_buckets (webhook_id INTEGER, bucket_id INTEGER)');
+        $pdo->exec('CREATE TABLE webhook_queue (id INTEGER PRIMARY KEY, webhook_id INTEGER, body TEXT, created_at INTEGER, next_attempt INTEGER)');
         $pdo->exec("INSERT INTO users VALUES (1, 'owner', 'admin', 'active', NULL, NULL, 1)");
         $pdo->exec("INSERT INTO buckets VALUES (1, 'demo-bucket', 1, UTC_TIMESTAMP()), (2, 'other-bucket', 2, UTC_TIMESTAMP())");
         session_start();
@@ -67,10 +72,11 @@ final class AdminFileDeletionTest extends TestCase
             'user_id' => 1, 'role' => 'admin', 'csrf' => 'test-csrf', 'session_version' => 1,
             'session_hash' => (new SessionRepository($this->db))->register(1, session_id(), null, null),
         ];
+        $this->webhooks = new WebhookRepository($this->db, new Crypto(str_repeat('ab', 32)));
         $this->kernel = new AdminKernel(
             $this->db, new UserRepository($this->db), new AccessKeyRepository($this->db, new Crypto(str_repeat('ab', 32))),
             new BucketRepository($this->db), new ObjectRepository($this->db),
-            $this->storage, new QuotaRepository($this->db),
+            $this->storage, new QuotaRepository($this->db), $this->webhooks,
         );
     }
 
@@ -141,6 +147,23 @@ final class AdminFileDeletionTest extends TestCase
         foreach ($removed as $path) {
             self::assertFileDoesNotExist($this->root . '/' . $path);
         }
+    }
+
+    public function testBulkFolderDeletionQueuesOneEventPerMatchingDeletedObject(): void
+    {
+        $this->webhooks->create(1, 'https://example.test/events', 'token', [1], ['DELETE'], 'photos/');
+        $this->put('photos/a.txt');
+        $this->put('photos/deep/b.txt');
+        $this->put('root.txt');
+        $this->delete(['keys' => ['photos/a.txt', 'missing.txt', 'root.txt'], 'prefixes' => ['photos/']]);
+
+        self::assertSame('3 object(s) deleted.', $_SESSION['flash']);
+        $events = array_map(
+            static fn (array $row): array => json_decode($row['body'], true, 512, JSON_THROW_ON_ERROR),
+            $this->db->all('SELECT body FROM webhook_queue ORDER BY id'),
+        );
+        self::assertSame(['demo-bucket/photos/a.txt', 'demo-bucket/photos/deep/b.txt'], array_column($events, 'Key'));
+        self::assertSame(['s3:ObjectRemoved:Delete', 's3:ObjectRemoved:Delete'], array_column($events, 'EventName'));
     }
 
     public function testPrefixDeletionContinuesBeyondListingPagesInUserConsole(): void

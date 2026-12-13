@@ -254,6 +254,12 @@ pre { font-family: var(--mono); font-size: .82rem; line-height: 1.65; background
 .dropzone.drag { border-color: var(--stamp); background: var(--stamp-soft); color: var(--ink); }
 progress { width: 100%; margin-top: .6rem; }
 
+/* file browser: objects panel with a selection-driven actions panel to its right */
+.files-layout { display: flex; gap: 1rem; align-items: flex-start; }
+.files-layout > .panel { flex: 1 1 auto; min-width: 0; }
+.files-layout > .selection-panel { flex: 0 0 240px; position: sticky; top: 1rem; }
+.selection-panel button { width: 100%; }
+
 /* responsive ---------------------------------------------------------------- */
 @media (max-width: 960px) {
   .rail-inner { gap: .4rem .8rem; }
@@ -272,6 +278,8 @@ progress { width: 100%; margin-top: .6rem; }
   .metric-card { min-height: 112px; padding: .9rem; }
   .metric-value { font-size: 1.4rem; }
   .overview-grid { grid-template-columns: minmax(0, 1fr); }
+  .files-layout { flex-direction: column; align-items: stretch; }
+  .files-layout > .selection-panel { flex-basis: auto; position: static; }
   .panel { padding: 1rem; }
   .command-form { flex-direction: column; align-items: stretch; }
   .command-form .btn { width: 100%; }
@@ -522,9 +530,9 @@ CSS;
         <div class="panel command"><div class="command-head"><h1>Files</h1><p class="hint">Upload files, then create a one-hour direct download link to share.</p></div>
             ' . $picker . ($selected !== '' ? '<p class="muted">' . $crumb . '</p>' : '') . '
         </div>' . $upload . '
-        <div class="panel"><h2>Objects</h2><label for="filter">Filter visible objects</label><input id="filter" type="search" placeholder="Search this page"><label><input id="sort" type="checkbox" style="width:auto"> Sort by name</label>'
-        . self::selectionActions('/_admin/files', $csrf, $selected, $prefix)
-        . '<div class="table-scroll"><table><thead><tr><th>' . self::selectAllCheckbox() . 'File</th><th class="num">Size</th><th>Modified</th><th></th></tr></thead><tbody id="object-rows">' . $rows . '</tbody></table></div></div>
+        <div class="files-layout"><div class="panel"><h2>Objects</h2><label for="filter">Filter visible objects</label><input id="filter" type="search" placeholder="Search this page"><label><input id="sort" type="checkbox" style="width:auto"> Sort by name</label>'
+        . '<div class="table-scroll"><table><thead><tr><th>' . self::selectAllCheckbox() . 'File</th><th class="num">Size</th><th>Modified</th><th></th></tr></thead><tbody id="object-rows">' . $rows . '</tbody></table></div></div>'
+        . self::selectionActions('/_admin/files', $csrf, $selected, $prefix) . '</div>
         <p class="muted">Signed in as <strong>' . self::e($user['username']) . '</strong> · <a href="/_admin">Dashboard</a></p>'
         . self::filesScript('/_admin/files', $csrf, $selected, $prefix));
 
@@ -832,9 +840,9 @@ CSS;
         $picker = $buckets === []
             ? '<p><a class="btn" href="/_console/buckets">Create your first bucket</a></p>'
             : '<form method="get" action="/_console/files" class="command-form"><select name="bucket" aria-label="Bucket" onchange="this.form.submit()">' . $options . '</select><button class="secondary" type="submit">Open bucket</button></form>';
-        $body = $flashHtml . '<div class="panel"><h1>File manager</h1>' . $picker . '<p class="muted">' . $crumb . '</p><label for="filter">Filter visible objects</label><input id="filter" type="search" placeholder="Search this page"><label><input id="sort" type="checkbox" style="width:auto"> Sort by name</label></div>' . $upload . '<div class="panel">'
-            . self::selectionActions('/_console/files', $csrf, $selected, $prefix)
+        $body = $flashHtml . '<div class="panel"><h1>File manager</h1>' . $picker . '<p class="muted">' . $crumb . '</p><label for="filter">Filter visible objects</label><input id="filter" type="search" placeholder="Search this page"><label><input id="sort" type="checkbox" style="width:auto"> Sort by name</label></div>' . $upload . '<div class="files-layout"><div class="panel">'
             . '<div class="table-scroll"><table><thead><tr><th>' . self::selectAllCheckbox() . 'Name</th><th class="num">Size</th><th>Modified</th><th></th></tr></thead><tbody id="object-rows">' . $rows . '</tbody></table></div></div>'
+            . self::selectionActions('/_console/files', $csrf, $selected, $prefix) . '</div>'
             . self::filesScript('/_console/files', $csrf, $selected, $prefix);
         return Response::html(200, self::layout('File manager — php-s3', $body));
     }
@@ -984,7 +992,8 @@ CSS;
 
     private static function selectionActions(string $base, string $csrf, string $selected, string $prefix): string
     {
-        return '<form id="selection-actions" method="post" action="' . self::e($base) . '" hidden>'
+        return '<form id="selection-actions" class="panel selection-panel" method="post" action="' . self::e($base) . '" aria-labelledby="selection-actions-title" hidden>'
+            . '<h2 id="selection-actions-title">Actions</h2>'
             . '<input type="hidden" name="_csrf" value="' . self::e($csrf) . '">'
             . '<input type="hidden" name="bucket" value="' . self::e($selected) . '">'
             . '<input type="hidden" name="prefix" value="' . self::e($prefix) . '">'

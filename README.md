@@ -6,8 +6,8 @@
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![PHP Version](https://img.shields.io/badge/PHP-8.1%2B-777BB4.svg)](https://php.net)
-[![Tests](https://img.shields.io/badge/tests-239%20passing-brightgreen.svg)](https://php-s3.codaipro.com/docs/usage)
-[![S3 API](https://img.shields.io/badge/S3-compatible-API-orange.svg)](https://php-s3.codaipro.com/docs/s3-compatibility)
+[![Tests](https://img.shields.io/badge/tests-239%20passing-brightgreen.svg)](docs/usage.md)
+[![S3 API](https://img.shields.io/badge/S3-compatible-API-orange.svg)](docs/s3-compatibility.md)
 [![Zero runtime deps](https://img.shields.io/badge/dependencies-zero-9cf.svg)](#features)
 
 **Amazon S3 API — SigV4, multipart, presigned URLs, `aws-chunked` streaming — as a plain
@@ -33,7 +33,7 @@ other PHP S3 servers each fail a different way:
 | You want… | The catch elsewhere | php-s3 |
 |---|---|---|
 | S3 on **shared hosting** (cPanel, LiteSpeed, no root) | MinIO/others need a server you administer | ✅ Plain `public/index.php` + `.htaccess`, install via browser |
-| Signatures that are **actually verified** | lite-s3 parses SigV4 but the wired path never checks it (see [research](https://php-s3.codaipro.com/docs/research)) | ✅ Strict SigV4 — header + presigned + per-chunk chain, `hash_equals`, **no bypass flags** |
+| Signatures that are **actually verified** | lite-s3 parses SigV4 but the wired path never checks it (see [research](docs/research.md)) | ✅ Strict SigV4 — header + presigned + per-chunk chain, `hash_equals`, **no bypass flags** |
 | Uploads of **big files in constant memory** | simple-php-s3-server buffers whole PUT bodies in RAM | ✅ Everything is a 64 KiB streaming loop, hash-while-writing |
 | Listings that don't degrade | buckie/simple-php re-scan the directory per list page — O(n) | ✅ DB is the index; sharded object layout, pagination stays fast |
 | Real S3 semantics (XML API, AWS error codes, composite ETags) | buckie-php isn't S3 at all; lite-s3's ETags aren't AWS-format | ✅ Spec-shaped: `md5(...)-N` multipart ETags, AWS error taxonomy |
@@ -47,7 +47,7 @@ shared hosting exists.**
 ## How php-s3 compares
 
 Fair summary of the four open-source PHP projects we studied in full source before
-writing a line of code (audit: [project research](https://php-s3.codaipro.com/docs/research)):
+writing a line of code (audit: [project research](docs/research.md)):
 
 | Capability | **php-s3** | [opsfour/s3-server](https://github.com/opsfour/s3-server) | [simple-php-s3-server](https://github.com/hochenggang/simple-php-s3-server) | [lite-s3](https://github.com/nityam2007/lite-s3) | [buckie-php](https://github.com/dynamiatools/buckie-php) |
 |---|:-:|:-:|:-:|:-:|:-:|
@@ -115,7 +115,7 @@ A feature counts as supported only when a test proves it through a real client:
 
 \* routed and implemented; end-to-end proof pending.
 
-Full matrix with evidence: **[S3 compatibility guide](https://php-s3.codaipro.com/docs/s3-compatibility).**
+Full matrix with evidence: **[S3 compatibility guide](docs/s3-compatibility.md).**
 
 ## Requirements
 
@@ -141,9 +141,9 @@ composer install --no-dev        # or copy vendor/ from your dev machine
 3. Log in as administrator and create a user with a storage quota
 4. Sign in as the user, create a private bucket, and create a bucket-scoped API key
 5. Point any S3 client at your domain — **path-style**, custom endpoint
-6. Optional: if you will use [object webhooks](https://github.com/mattj65817/php-s3/blob/web/src/content/docs/docs/webhooks.md), add a cron job that runs
+6. Optional: if you will use [object webhooks](docs/webhooks.md), add a cron job that runs
    the delivery worker (every minute recommended); see
-   [the webhooks guide](https://github.com/mattj65817/php-s3/blob/web/src/content/docs/docs/webhooks.md#1-schedule-the-delivery-worker-cron).
+   [the webhooks guide](docs/webhooks.md#1-schedule-the-delivery-worker-cron).
 
 The user **File Manager** lets account owners upload, copy, download, and delete their
 objects. The upload form's **Folder** field accepts a bucket-relative path such as
@@ -277,8 +277,8 @@ and administers those resources; php-s3 does not provide hosted storage.
 - **Transport-agnostic core** — nothing outside `Http/` reads `$_SERVER`; auth, XML,
   routing and errors are pure functions over strings/arrays
 - **Staging + atomic rename** — objects become visible only when fully written
-- Full design rationale: **[Architecture](https://php-s3.codaipro.com/docs/architecture)** ·
-  source audit of the four reference projects: **[Research](https://php-s3.codaipro.com/docs/research)**
+- Full design rationale: **[Architecture](docs/architecture.md)** ·
+  source audit of the four reference projects: **[Research](docs/research.md)**
 
 ## Diagrams
 
@@ -339,7 +339,7 @@ database and sent by `php cli/php-s3.php webhook:deliver`, which you schedule wi
 after installation (every minute recommended). Failed deliveries are retried after
 5 minutes, then every 15 minutes, until 24 hours after the first attempt.
 
-See **[the webhooks guide](https://github.com/mattj65817/php-s3/blob/web/src/content/docs/docs/webhooks.md)** for cron setup, the exact HTTP request and body
+See **[the webhooks guide](docs/webhooks.md)** for cron setup, the exact HTTP request and body
 formats, receiver implementation guidance, and step-by-step admin UI instructions.
 Existing installations must run `php cli/php-s3.php migrate` first.
 
@@ -375,16 +375,16 @@ or use production credentials.
 The compatibility claims are backed by a live end-to-end harness that drives a running
 server with the **real `aws/aws-sdk-php`** plus raw-wire SigV4/aws-chunked probes
 (presign expiry, multipart ETags, tampered-chunk rejection). Operation-by-operation
-evidence lives in the [S3 compatibility guide](https://php-s3.codaipro.com/docs/s3-compatibility).
+evidence lives in the [S3 compatibility guide](docs/s3-compatibility.md).
 
 ## Project status & roadmap
 
 | Phase | Scope | Status |
 |---|---|---|
-| 1 · Research | Full source audit of 4 reference projects | ✅ [Research](https://php-s3.codaipro.com/docs/research) |
-| 2 · Architecture | Design decisions recorded before code | ✅ [Architecture](https://php-s3.codaipro.com/docs/architecture) |
+| 1 · Research | Full source audit of 4 reference projects | ✅ [Research](docs/research.md) |
+| 2 · Architecture | Design decisions recorded before code | ✅ [Architecture](docs/architecture.md) |
 | 3 · MVP | SigV4, buckets, objects, ranges, listing, installer, CLI | ✅ shipped |
-| 4 · S3 compatibility | Presigned, DeleteObjects, multipart, aws-chunked | ✅ shipped · [matrix](https://php-s3.codaipro.com/docs/s3-compatibility) |
+| 4 · S3 compatibility | Presigned, DeleteObjects, multipart, aws-chunked | ✅ shipped · [matrix](docs/s3-compatibility.md) |
 | 5 · Hardening | S3 rate limits, quotas, CORS, public-read policy, recovery | 🚧 in progress |
 | 6 · Documentation | Deployment guides, boto3/rclone suites, SDK matrix CI | 🚧 next |
 
@@ -393,9 +393,14 @@ docs, `x-amz-checksum-*`, conditional requests, CI workflow.
 
 ## Documentation
 
-- [S3 compatibility](https://php-s3.codaipro.com/docs/s3-compatibility) — operation-by-operation support matrix with evidence
-- [Architecture](https://php-s3.codaipro.com/docs/architecture) — system design, storage layout, and auth flow
-- [Research](https://php-s3.codaipro.com/docs/research) — source audits and attribution
+- [Installation](docs/install.md) — shared-hosting and browser installer guide
+- [Hostinger](docs/hostinger.md) — tested Hostinger deployment walkthrough
+- [Usage and SDKs](docs/usage.md) — admin workflows and S3 client setup
+- [Object webhooks](docs/webhooks.md) — cron setup, request format, receiver guidance, and admin setup
+- [S3 compatibility](docs/s3-compatibility.md) — operation-by-operation support matrix with evidence
+- [Architecture](docs/architecture.md) — system design, storage layout, and auth flow
+- [Research](docs/research.md) — source audits and attribution
+- [Changelog](docs/changelog.md) — notable changes
 - [CHANGELOG-style commit history](https://github.com/Luckyyaduvanshiofficial/php-s3/commits/main) — small, genuine, reviewable commits
 
 ## Contributing
@@ -415,7 +420,7 @@ Built on ideas (never copied code) from a line of open-source projects — our t
 - [delight-im/PHP-Auth](https://github.com/delight-im/PHP-Auth) (MIT) — password/session primitives adapted for the admin panel
 - [opsfour/s3-server](https://github.com/opsfour/s3-server), [simple-php-s3-server](https://github.com/hochenggang/simple-php-s3-server),
   [lite-s3](https://github.com/nityam2007/lite-s3), [buckie-php](https://github.com/dynamiatools/buckie-php) —
-  studied in full; attribution and research notes are in the [project documentation](https://php-s3.codaipro.com/docs/research)
+  studied in full; attribution and research notes are in the [project documentation](docs/research.md)
 
 S3-compatible is a description of API behavior. php-s3 is not affiliated with,
 endorsed by, or connected to Amazon Web Services.

@@ -19,22 +19,21 @@ streaming everything, MySQL-backed index, minimal admin panel + CLI.
 
 | Branch | Content |
 |---|---|
-| `main` | The **product only**: `public/`, `src/`, `cli/`, `tests/`, `README.md` (short quick start), `AGENTS.md` (this file), `LICENSE`, `composer.json` (dev-only). **No `docs/` markdown, no site files.** |
-| `web` | **Orphan branch** (independent history): ALL documentation markdown in `content/docs/` (INSTALL, HOSTINGER, USAGE, ARCHITECTURE, RESEARCH, S3-COMPATIBILITY — frontmatter on each) + the Astro site later at repo root. `dist/` built locally and uploaded to the host — never committed. |
+| `main` | Product code, `README.md`, and project/operator documentation in `docs/`. No documentation website source is maintained in this repository. |
 
-Rule: **app changes → `main`; docs/site changes → `web`.** Documentation markdown never
-lives on `main`. Branch `README.md`/`.gitignore` differ per branch.
+Rule: **app changes and documentation changes both go to `main`** (normally through a
+feature branch and pull request). Do not create or use a separate `web` branch for docs.
 
 ## Where the project stands (2026-09-25)
 
 **Done and proven:**
 
 1. **Phase 1 — Research:** full source audit of 4 reference projects (opsfour/s3-server,
-   simple-php-s3-server, lite-s3, buckie-php) → `content/docs/RESEARCH.md` (on `web`).
-2. **Phase 2 — Architecture:** design recorded before code → `content/docs/ARCHITECTURE.md`.
+   simple-php-s3-server, lite-s3, buckie-php) → `docs/research.md`.
+2. **Phase 2 — Architecture:** design recorded before code → `docs/architecture.md`.
 3. **Phase 3 — MVP:** SigV4, buckets, objects, Range/206, listings, web installer, admin, CLI.
 4. **Phase 4 — S3 compatibility:** presigned URLs, DeleteObjects, multipart (AWS-format
-   ETags), aws-chunked streaming → matrix in `content/docs/S3-COMPATIBILITY.md`.
+   ETags), aws-chunked streaming → matrix in `docs/s3-compatibility.md`.
 5. **Hardening (in progress):** status-before-headers fix, honest error taxonomy,
    strict signature everywhere, login throttling.
 6. **LIVE DEPLOYMENT** — https://php-s3.codaipro.com runs the full stack on Hostinger:
@@ -42,22 +41,11 @@ lives on `main`. Branch `README.md`/`.gitignore` differ per branch.
    403 SignatureDoesNotMatch), `/_health` OK, SSL active + Force-HTTPS, installer locked,
    admin login + dashboard + keys + **Connect panel** (endpoint/region/bucket/key/secret
    with copy buttons) all verified in the browser.
-7. **Docs split (this session):** `web` orphan branch created, 6-doc set written/typed,
-   `docs/` scheduled for removal from `main`, README being slimmed to a quick start.
+7. **Documentation:** operator and technical guides are maintained as Markdown in
+   `docs/` on `main`. This is an internal project; no published documentation website is
+   planned.
 
-**Test suite:** 181 tests / 306 assertions (`composer test`), must stay green.
-
-**Next steps (owner-approved plan):**
-
-1. Trim `README.md` on `main` to a short quick start (links to docs).
-2. Push `main` + `web`; on `web`, scaffold the Astro Starlight site (starter chosen by
-   the user — a scratch clone exists as `starlight/`, gitignored), render
-   `content/docs/*.md` under `/docs`, landing page at `/`.
-3. Build `dist/` locally → upload to `php-s3.codaipro.com` docroot (NOT GitHub Pages).
-4. Spin up **two more installs**: `demo.php-s3.codaipro.com` (public read-only demo) and
-   `bucket.php-s3.codaipro.com` (user's personal instance) — separate docroots, separate
-   DBs, separate data roots. `codaipro.com/php-s3` = just a link from the user's site.
-5. Phase 5 leftovers: rate limits, quotas, CORS, conditional requests, boto3/rclone docs.
+**Test suite:** `composer test` must stay green.
 
 ## Non-negotiable rules
 
@@ -98,7 +86,7 @@ src/Admin/Views.php     all HTML views (install form fields are the installer's 
 cli/php-s3.php          migrate | doctor | gc | key:create
 tests/Unit/*            PHPUnit suite (181 tests)
 tmp/                    LIVE smoke harness (gitignored): smoke.sh, smoke-sdk.php, smoke-chunked.php, creds
-content/docs/           (web branch only) all documentation markdown with frontmatter
+docs/                   installation, usage, architecture, compatibility, webhook, and research guides
 ```
 
 ## Workflows
@@ -166,5 +154,5 @@ re-displayable anytime by the owner from the **Connect** page.
 - Presign expiry uses integer `time()` — negative tests need sleep > `expires` + 1s.
 - Status code must be set before any header emission (CreateBucket 500 lesson).
 - Deploy archive wipes docroot → never store user data or config inside it.
-- `starlight/` (user's starter exploration), `buckie-php/` etc. (research clones),
-  `vendor/`, `tmp/`, `config.php` are all gitignored — keep them out of commits on both branches.
+- `buckie-php/` etc. (research clones),
+  `vendor/`, `tmp/`, `config.php` are all gitignored — keep them out of commits.

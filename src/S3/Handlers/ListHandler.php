@@ -30,7 +30,8 @@ use PhpS3\S3\Xml\Xml;
  * ListObjectsV1 + ListObjectsV2 over the same ordered index scan.
  *
  * encoding-type=url: keys/prefixes/marker are percent-encoded in the
- * response and the incoming marker/token is decoded before use.
+ * response, which says so in <EncodingType>. It does not apply to the
+ * request: the incoming marker is a plain key, as on AWS.
  */
 final class ListHandler
 {
@@ -82,7 +83,7 @@ final class ListHandler
         } else {
             $marker = isset($query['marker']) ? (string) $query['marker'] : null;
             if ($marker !== null && $marker !== '') {
-                $afterKey = $encodingType === 'url' ? rawurldecode($marker) : $marker;
+                $afterKey = $marker;
             }
         }
 
@@ -103,23 +104,23 @@ final class ListHandler
         $prefixes = $result['prefixes'];
         if ($encodingType === 'url') {
             foreach ($objects as &$o) {
-                $o['key'] = rawurlencode($o['key']);
+                $o['key'] = self::encodeName($o['key']);
             }
             unset($o);
-            $prefixes = array_map('rawurlencode', $prefixes);
+            $prefixes = array_map(self::encodeName(...), $prefixes);
         }
 
         if ($v2 && $result['truncated'] && $result['next_marker'] !== null) {
             $nextToken = self::encodeToken($result['next_marker']);
         }
-        $marker = $v2 ? ($continuationToken ?? '') : ($encodingType === 'url' && $afterKey !== null ? rawurlencode($afterKey) : ($afterKey ?? ''));
+        $marker = $v2 ? ($continuationToken ?? '') : ($encodingType === 'url' && $afterKey !== null ? self::encodeName($afterKey) : ($afterKey ?? ''));
         $keyCount = count($objects) + count($prefixes);
 
         $xml = Xml::listObjects(
             requestId: '',
             bucket: $bucket,
-            prefix: $encodingType === 'url' ? rawurlencode($prefix) : $prefix,
-            delimiter: $encodingType === 'url' ? rawurlencode($delimiter) : $delimiter,
+            prefix: $encodingType === 'url' ? self::encodeName($prefix) : $prefix,
+            delimiter: $encodingType === 'url' ? self::encodeName($delimiter) : $delimiter,
             marker: $marker,
             maxKeys: $maxKeys,
             isTruncated: (bool) $result['truncated'],
@@ -129,9 +130,10 @@ final class ListHandler
             continuationToken: $v2 ? ($continuationToken ?? '') : null,
             nextContinuationToken: $nextToken,
             startAfter: $v2 && $startAfter !== null
-                ? ($encodingType === 'url' ? rawurlencode($startAfter) : $startAfter)
+                ? ($encodingType === 'url' ? self::encodeName($startAfter) : $startAfter)
                 : null,
             keyCount: $keyCount,
+            encodingType: $encodingType,
         );
 
         $headers = ['Content-Type' => 'application/xml'];
@@ -141,6 +143,12 @@ final class ListHandler
         }
 
         return \PhpS3\Http\Response::make(200, $xml, $headers);
+    }
+
+    /** Percent-encode a name for encoding-type=url; '/' stays literal, as on AWS. */
+    private static function encodeName(string $name): string
+    {
+        return str_replace('%2F', '/', rawurlencode($name));
     }
 
     public static function encodeToken(string $key): string

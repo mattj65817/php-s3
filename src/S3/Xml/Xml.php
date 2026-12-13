@@ -63,12 +63,17 @@ final class Xml
         ?string $nextContinuationToken = null,
         ?string $startAfter = null,
         int $keyCount = 0,
+        string $encodingType = '',
     ): string {
         $name = $v2 ? 'ListBucketResult' : 'ListBucketResult';
         $xml = self::open($name);
         $xml .= '<Name>' . self::e($bucket) . '</Name>';
         $xml .= '<Prefix>' . self::e($prefix) . '</Prefix>';
         $xml .= '<Marker>' . self::e($marker) . '</Marker>';
+        if ($encodingType !== '') {
+            // Clients decode names only when this element is present.
+            $xml .= '<EncodingType>' . self::e($encodingType) . '</EncodingType>';
+        }
         if ($v2) {
             $xml .= '<KeyCount>' . $keyCount . '</KeyCount>';
             $xml .= '<MaxKeys>' . $maxKeys . '</MaxKeys>';

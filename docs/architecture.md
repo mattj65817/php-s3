@@ -165,7 +165,7 @@ large SaaS*, which is not what we are building.
 | `KeySanitizer`, `BucketNameValidator` | Canonicalize/validate every path-shaped input | lite-s3's fatal flaw was validating in *one* handler only |
 | `Admin/*` | Installer, rate-limited login, role-gated admin and user consoles, keys, buckets, file manager, settings, audit | Same plain-PHP entry point keeps the shared-hosting deployment simple |
 | `cli/php-s3.php` | `migrate`, `gc`, `key:*` commands | Shared hosting has cron (cPanel) but no daemons; `gc` runs via cron or opportunistically |
-| `Support/Logger` | JSONL append log with `flock` | buckie's pattern; operability without a logging daemon |
+| `Support/Logger` | JSONL append log with `flock`, a UTC ISO 8601 `time` field, and uppercase `level` values | buckie's pattern; operability without a logging daemon |
 
 **Explicitly absent:** queue workers, Redis/APCu requirements, Node/Python tooling, Docker as
 a supported deployment, background daemons, PSR-15 middleware frameworks, ORM.

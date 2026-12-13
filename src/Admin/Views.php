@@ -524,7 +524,7 @@ CSS;
         </div>' . $upload . '
         <div class="panel"><h2>Objects</h2><label for="filter">Filter visible objects</label><input id="filter" type="search" placeholder="Search this page"><label><input id="sort" type="checkbox" style="width:auto"> Sort by name</label>'
         . self::selectionActions('/_admin/files', $csrf, $selected, $prefix)
-        . '<div class="table-scroll"><table><thead><tr><th>File</th><th class="num">Size</th><th>Modified</th><th></th></tr></thead><tbody id="object-rows">' . $rows . '</tbody></table></div></div>
+        . '<div class="table-scroll"><table><thead><tr><th>' . self::selectAllCheckbox() . 'File</th><th class="num">Size</th><th>Modified</th><th></th></tr></thead><tbody id="object-rows">' . $rows . '</tbody></table></div></div>
         <p class="muted">Signed in as <strong>' . self::e($user['username']) . '</strong> · <a href="/_admin">Dashboard</a></p>'
         . self::filesScript('/_admin/files', $csrf, $selected, $prefix));
 
@@ -834,7 +834,7 @@ CSS;
             : '<form method="get" action="/_console/files" class="command-form"><select name="bucket" aria-label="Bucket" onchange="this.form.submit()">' . $options . '</select><button class="secondary" type="submit">Open bucket</button></form>';
         $body = $flashHtml . '<div class="panel"><h1>File manager</h1>' . $picker . '<p class="muted">' . $crumb . '</p><label for="filter">Filter visible objects</label><input id="filter" type="search" placeholder="Search this page"><label><input id="sort" type="checkbox" style="width:auto"> Sort by name</label></div>' . $upload . '<div class="panel">'
             . self::selectionActions('/_console/files', $csrf, $selected, $prefix)
-            . '<div class="table-scroll"><table><thead><tr><th>Name</th><th class="num">Size</th><th>Modified</th><th></th></tr></thead><tbody id="object-rows">' . $rows . '</tbody></table></div></div>'
+            . '<div class="table-scroll"><table><thead><tr><th>' . self::selectAllCheckbox() . 'Name</th><th class="num">Size</th><th>Modified</th><th></th></tr></thead><tbody id="object-rows">' . $rows . '</tbody></table></div></div>'
             . self::filesScript('/_console/files', $csrf, $selected, $prefix);
         return Response::html(200, self::layout('File manager — php-s3', $body));
     }
@@ -977,6 +977,11 @@ CSS;
             . self::e($value) . '" aria-label="Select ' . self::e($value) . '" style="width:auto;margin-right:.6rem"> ';
     }
 
+    private static function selectAllCheckbox(): string
+    {
+        return '<input type="checkbox" id="select-all" aria-label="Select all files and folders" style="width:auto;margin-right:.6rem"> ';
+    }
+
     private static function selectionActions(string $base, string $csrf, string $selected, string $prefix): string
     {
         return '<form id="selection-actions" method="post" action="' . self::e($base) . '" hidden>'
@@ -998,7 +1003,9 @@ CSS;
         return '<script>(function(){'
             . 'var tb=document.getElementById("object-rows"),f=document.getElementById("filter");'
             . 'var selection=document.getElementById("selection-actions"),count=document.getElementById("selection-count"),checks=document.querySelectorAll("[data-object-selection]");'
-            . 'function updateSelection(){var n=Array.from(checks).filter(function(c){return c.checked;}).length;if(selection)selection.hidden=n===0;if(count)count.textContent=n+" selected";}'
+            . 'var all=document.getElementById("select-all");'
+            . 'function updateSelection(){var n=Array.from(checks).filter(function(c){return c.checked;}).length;if(selection)selection.hidden=n===0;if(count)count.textContent=n+" selected";if(all){all.hidden=checks.length===0;all.checked=checks.length>0&&n===checks.length;}}'
+            . 'if(all)all.addEventListener("change",function(){checks.forEach(function(c){c.checked=all.checked;});updateSelection();});'
             . 'checks.forEach(function(c){c.addEventListener("change",updateSelection);});updateSelection();window.addEventListener("pageshow",updateSelection);'
             . 'if(selection)selection.addEventListener("submit",function(e){var n=Array.from(checks).filter(function(c){return c.checked;}).length;if(!n||!confirm("Permanently delete "+n+" selected item(s)? All objects inside selected folders, including nested folders, will be deleted. This cannot be undone."))e.preventDefault();});'
             . 'if(f&&tb)f.addEventListener("input",function(){Array.from(tb.rows).forEach(function(r){r.hidden=!r.textContent.toLowerCase().includes(f.value.toLowerCase());});});'

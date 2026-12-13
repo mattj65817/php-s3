@@ -65,7 +65,8 @@ final class FileManagerViewTest extends TestCase
         self::assertSame(200, $response->status);
         self::assertStringContainsString('name="action" value="download"', $response->body);
         self::assertStringContainsString('name="action" value="share"', $response->body);
-        self::assertStringContainsString('name="action" value="delete"', $response->body);
+        self::assertStringNotContainsString('name="action" value="delete"', $response->body);
+        self::assertStringContainsString('value="delete_selected"', $response->body);
         self::assertStringContainsString('id="filter"', $response->body);
         self::assertStringContainsString('target="_blank"', $response->body);
     }

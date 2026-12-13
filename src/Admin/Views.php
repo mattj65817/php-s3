@@ -492,9 +492,6 @@ CSS;
                 . '<form method="post" action="/_admin/files"><input type="hidden" name="_csrf" value="' . self::e($csrf) . '">'
                 . '<input type="hidden" name="bucket" value="' . self::e($selected) . '">' . $prefixField . '<input type="hidden" name="key" value="' . self::e($key) . '">'
                 . '<button class="secondary small" name="action" value="share" type="submit">Share link</button></form>'
-                . '<form method="post" action="/_admin/files"><input type="hidden" name="_csrf" value="' . self::e($csrf) . '">'
-                . '<input type="hidden" name="bucket" value="' . self::e($selected) . '">' . $prefixField . '<input type="hidden" name="key" value="' . self::e($key) . '">'
-                . '<button class="danger small" name="action" value="delete" type="submit" onclick="return confirm(\'Delete this file?\')">Delete</button></form>'
                 . '</td></tr>';
         }
         if ($prefixes === [] && $objects === []) {
@@ -828,7 +825,6 @@ CSS;
                 . '<button type="button" class="secondary small" data-copy-path="' . self::e($key) . '">Copy path</button> <button type="button" class="secondary small" data-copy-object="' . self::e($key) . '" title="Duplicate this object to a new key in this bucket">Duplicate</button>'
                 . '<form method="post" action="/_console/files" target="_blank"><input type="hidden" name="_csrf" value="' . self::e($csrf) . '"><input type="hidden" name="bucket" value="' . self::e($selected) . '"><input type="hidden" name="prefix" value="' . self::e($prefix) . '"><input type="hidden" name="key" value="' . self::e($key) . '"><button class="secondary small" name="action" value="download" title="Open this file in a new tab">View</button></form>'
                 . '<form method="post" action="/_console/files"><input type="hidden" name="_csrf" value="' . self::e($csrf) . '"><input type="hidden" name="bucket" value="' . self::e($selected) . '"><input type="hidden" name="prefix" value="' . self::e($prefix) . '"><input type="hidden" name="key" value="' . self::e($key) . '"><button class="secondary small" name="action" value="share">Share link</button></form>'
-                . '<form method="post" action="/_console/files"><input type="hidden" name="_csrf" value="' . self::e($csrf) . '"><input type="hidden" name="bucket" value="' . self::e($selected) . '"><input type="hidden" name="prefix" value="' . self::e($prefix) . '"><input type="hidden" name="key" value="' . self::e($key) . '"><button class="danger small" name="action" value="delete" onclick="return confirm(\'Delete this object?\')">Delete</button></form>'
                 . '</td></tr>';
         }
         if ($rows === '') $rows = '<tr><td colspan="4" class="empty">' . ($selected === '' ? 'Choose a bucket to browse.' : 'This location is empty. Upload a file to begin.') . '</td></tr>';

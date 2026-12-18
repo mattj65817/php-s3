@@ -35,6 +35,7 @@ use PhpS3\Meta\UserRepository;
 use PhpS3\Meta\WebhookRepository;
 use PhpS3\S3\Exception\S3Exception;
 use PhpS3\S3\Handlers\BucketHandler;
+use PhpS3\S3\Handlers\CorsHandler;
 use PhpS3\S3\Handlers\ListHandler;
 use PhpS3\S3\Handlers\MultipartHandler;
 use PhpS3\S3\Handlers\ObjectHandler;
@@ -56,6 +57,9 @@ final class Kernel
     /** @var \stdClass|null lazy service container */
     private ?\stdClass $services = null;
 
+    /** Bucket of the S3 request being handled, for CORS response headers; null outside the S3 API. */
+    private ?string $corsBucket = null;
+
     public function __construct(?array $config = null)
     {
         $this->config = $config ?? php_s3_config();
@@ -65,12 +69,26 @@ final class Kernel
     {
         \PhpS3\Support\Logger::setRequestId($request->requestId);
 
+        $this->corsBucket = null;
+
         try {
-            return $this->dispatch($request);
+            $response = $this->dispatch($request);
         } catch (S3Exception $e) {
-            return Response::xml($e->status, $e->errorCode, $e->awsMessage, $request->requestId, $e->extraXml)
+            $response = Response::xml($e->status, $e->errorCode, $e->awsMessage, $request->requestId, $e->extraXml)
                 ->withHeaders($e->extraHeaders + ['x-amz-request-id' => $request->requestId]);
         }
+
+        // CORS headers go on every S3 response, errors included, so a browser
+        // can read why a presigned request failed. Never fails the request.
+        if ($this->corsBucket !== null && $request->header('origin') !== null) {
+            try {
+                $response = $this->cors()->decorate($request, $response, $this->corsBucket);
+            } catch (\Throwable) {
+                // metadata unavailable: answer without CORS headers
+            }
+        }
+
+        return $response;
     }
 
     private function dispatch(Request $request): Response
@@ -115,6 +133,14 @@ final class Kernel
             return Response::text(404, 'Not Found');
         }
 
+        if ($parsed['bucket'] !== null) {
+            // Preflight comes before authentication: browsers never sign it.
+            if ($request->method === 'OPTIONS') {
+                return $this->cors()->preflight($request, $parsed['bucket'], $parsed['key']);
+            }
+            $this->corsBucket = $parsed['bucket'];
+        }
+
         $operation = OperationResolver::resolve($request, $parsed);
 
         try {
@@ -132,6 +158,7 @@ final class Kernel
             S3Operation::ServiceListBuckets,
             S3Operation::BucketHead,
             S3Operation::BucketLocation,
+            S3Operation::BucketCorsGet,
             S3Operation::ObjectGet,
             S3Operation::ObjectHead,
             S3Operation::ListObjectsV1,
@@ -204,6 +231,11 @@ final class Kernel
             case S3Operation::BucketLocation:
                 return $this->services()->bucket->handle($request, $auth, $bucket, $op);
 
+            case S3Operation::BucketCorsGet:
+            case S3Operation::BucketCorsPut:
+            case S3Operation::BucketCorsDelete:
+                return $this->cors()->handle($request, $auth, $bucket, $op);
+
             case S3Operation::ObjectPut:
             case S3Operation::ObjectCopy:
             case S3Operation::ObjectGet:
@@ -269,6 +301,11 @@ final class Kernel
         }
 
         return $this->services;
+    }
+
+    private function cors(): CorsHandler
+    {
+        return new CorsHandler($this->buckets());
     }
 
     private function db(): Database

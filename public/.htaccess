@@ -18,7 +18,9 @@ Options -Indexes
     # Flat layout: src/, cli/, docs/... sit next to index.php — never serve them.
     RewriteRule ^(src|cli|docs|tests|vendor)(/|$) - [F]
 
-    # Everything that is not a real file/dir goes to the front controller.
+    # Everything that is not a real file/dir goes to the front controller,
+    # whatever the method: the CORS preflight (OPTIONS) must reach index.php,
+    # so do not add <Limit>/<LimitExcept> rules here.
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteRule ^ index.php [L]

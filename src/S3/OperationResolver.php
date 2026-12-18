@@ -45,7 +45,7 @@ final class OperationResolver
      * honest NotImplemented instead.
      */
     private const UNSUPPORTED_BUCKET_SUBRESOURCES = [
-        'accelerate', 'acl', 'analytics', 'cors', 'encryption', 'intelligent-tiering',
+        'accelerate', 'acl', 'analytics', 'encryption', 'intelligent-tiering',
         'inventory', 'lifecycle', 'logging', 'metrics', 'notification', 'object-lock',
         'ownershipControls', 'policy', 'policyStatus', 'publicAccessBlock', 'replication',
         'requestPayment', 'tagging', 'versioning', 'versions', 'website',
@@ -144,6 +144,14 @@ final class OperationResolver
                         return S3Operation::ObjectsDelete;
                     }
                     throw S3Exception::notImplemented("The 'delete' subresource only supports POST.");
+                }
+                if ($has('cors')) {
+                    return match ($method) {
+                        'GET' => S3Operation::BucketCorsGet,
+                        'PUT' => S3Operation::BucketCorsPut,
+                        'DELETE' => S3Operation::BucketCorsDelete,
+                        default => throw S3Exception::notImplemented("The 'cors' subresource only supports GET, PUT and DELETE."),
+                    };
                 }
                 if ($has('uploads')) {
                     if ($method === 'GET') {

@@ -145,6 +145,17 @@ final class OperationResolverTest extends TestCase
         yield 'AbortMultipartUpload' => ['DELETE', '/b/k.txt?uploadId=abc', S3Operation::MultipartAbort];
         yield 'ListMultipartUploads' => ['GET', '/b?uploads', S3Operation::MultipartListUploads];
         yield 'DeleteObjects' => ['POST', '/b?delete', S3Operation::ObjectsDelete];
+        yield 'GetBucketCors' => ['GET', '/my-bucket?cors', S3Operation::BucketCorsGet];
+        yield 'PutBucketCors' => ['PUT', '/my-bucket?cors', S3Operation::BucketCorsPut];
+        yield 'DeleteBucketCors' => ['DELETE', '/my-bucket?cors', S3Operation::BucketCorsDelete];
+        yield 'GetBucketCors trailing slash' => ['GET', '/my-bucket/?cors', S3Operation::BucketCorsGet];
+        yield 'PutBucketCors with empty value' => ['PUT', '/my-bucket?cors=', S3Operation::BucketCorsPut];
+    }
+
+    public function testDeleteBucketCorsNeverDeletesTheBucket(): void
+    {
+        [$r, $p] = $this->parsed('DELETE', '/my-bucket?cors');
+        self::assertNotSame(S3Operation::BucketDelete, OperationResolver::resolve($r, $p));
     }
 
     public function testPresignedQueryStillResolvesGetObjectAuthLayerRejects(): void
@@ -197,6 +208,8 @@ final class OperationResolverTest extends TestCase
         yield 'DELETE with bucket ?uploads is invalid' => ['DELETE', '/my-bucket?uploads'];
         yield 'GET with bucket ?delete is invalid' => ['GET', '/my-bucket?delete'];
         yield 'PUT with ?location is invalid' => ['PUT', '/my-bucket?location'];
+        yield 'POST with ?cors is invalid' => ['POST', '/my-bucket?cors'];
+        yield 'HEAD with ?cors is invalid' => ['HEAD', '/my-bucket?cors'];
     }
 
     public function testVirtualHostedBucketDetectionIsCaseInsensitive(): void

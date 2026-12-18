@@ -35,6 +35,9 @@ enum S3Operation: string
     case BucketHead = 'HeadBucket';
     case BucketDelete = 'DeleteBucket';
     case BucketLocation = 'GetBucketLocation';
+    case BucketCorsGet = 'GetBucketCors';
+    case BucketCorsPut = 'PutBucketCors';
+    case BucketCorsDelete = 'DeleteBucketCors';
 
     /* object scope --------------------------------------------------- */
     case ObjectPut = 'PutObject';

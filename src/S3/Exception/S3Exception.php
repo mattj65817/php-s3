@@ -211,6 +211,36 @@ class S3Exception extends \RuntimeException
         return new self('KeyTooLongError', "Your key is too long; maximum allowed length is {$max} bytes.", 400);
     }
 
+    public static function noSuchCorsConfiguration(string $bucket): self
+    {
+        return new self('NoSuchCORSConfiguration', 'The CORS configuration does not exist', 404, ['BucketName' => $bucket]);
+    }
+
+    /** Preflight refused: the bucket has no CORS configuration. */
+    public static function corsNotEnabled(string $method, string $resourceType): self
+    {
+        return new self('AccessForbidden', 'CORSResponse: CORS is not enabled for this bucket.', 403, [
+            'Method' => $method,
+            'ResourceType' => $resourceType,
+        ]);
+    }
+
+    /** Preflight refused: no rule admits the origin, method and headers. Wording (and spelling) as S3 sends it. */
+    public static function corsNotAllowed(string $method, string $resourceType): self
+    {
+        return new self(
+            'AccessForbidden',
+            'CORSResponse: This CORS request is not allowed. This is usually because the evalution of Origin, request method / Access-Control-Request-Method or Access-Control-Request-Headers are not whitelisted by the resource\'s CORS spec.',
+            403,
+            ['Method' => $method, 'ResourceType' => $resourceType],
+        );
+    }
+
+    public static function badRequest(string $message): self
+    {
+        return new self('BadRequest', $message, 400);
+    }
+
     public static function tooManyBuckets(): self
     {
         return new self('TooManyBuckets', 'You have attempted to create more buckets than allowed.', 400);

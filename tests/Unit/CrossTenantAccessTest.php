@@ -28,6 +28,7 @@ use PhpS3\Meta\Database;
 use PhpS3\Meta\ObjectRepository;
 use PhpS3\S3\Exception\S3Exception;
 use PhpS3\S3\Handlers\BucketHandler;
+use PhpS3\S3\Handlers\CorsHandler;
 use PhpS3\S3\Handlers\ObjectHandler;
 use PhpS3\S3\Handlers\ObjectResponder;
 use PhpS3\S3\S3Operation;
@@ -203,6 +204,34 @@ final class CrossTenantAccessTest extends TestCase
             self::fail('Expected S3Exception AccessDenied for cross-tenant object copy');
         } catch (S3Exception $e) {
             self::assertSame('AccessDenied', $e->errorCode);
+        }
+    }
+
+    /**
+     * Only the bucket's owner may read, replace or remove its CORS
+     * configuration, even with an unrestricted key of another account.
+     */
+    public function testBucketCorsOperationsByNonOwnerAreRejected(): void
+    {
+        $this->db->run(
+            'INSERT INTO buckets (name, owner_id, created_at) VALUES (?, ?, datetime("now"))',
+            ['tenant1-bucket', 1],
+        );
+        $handler = new CorsHandler($this->buckets);
+        $auth2 = $this->makeAuth(ownerId: 2, allowedBuckets: null);
+
+        foreach ([
+            ['GET', S3Operation::BucketCorsGet],
+            ['PUT', S3Operation::BucketCorsPut],
+            ['DELETE', S3Operation::BucketCorsDelete],
+        ] as [$method, $op]) {
+            try {
+                $handler->handle(php_s3_test_request($method, '/tenant1-bucket?cors'), $auth2, 'tenant1-bucket', $op);
+                self::fail("Expected AccessDenied for {$op->value} by a non-owner");
+            } catch (S3Exception $e) {
+                self::assertSame('AccessDenied', $e->errorCode, $op->value);
+                self::assertSame(['Resource' => '/tenant1-bucket'], $e->extraXml, $op->value);
+            }
         }
     }
 

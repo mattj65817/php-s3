@@ -200,6 +200,36 @@ final class Xml
         return $xml;
     }
 
+    /** GetBucketCors document, elements in the order S3 returns them. */
+    public static function corsConfiguration(\PhpS3\S3\Cors\CorsConfiguration $config): string
+    {
+        $xml = self::open('CORSConfiguration');
+        foreach ($config->rules as $rule) {
+            $xml .= '<CORSRule>';
+            if ($rule->id !== null) {
+                $xml .= '<ID>' . self::e($rule->id) . '</ID>';
+            }
+            foreach ($rule->allowedHeaders as $v) {
+                $xml .= '<AllowedHeader>' . self::e($v) . '</AllowedHeader>';
+            }
+            foreach ($rule->allowedMethods as $v) {
+                $xml .= '<AllowedMethod>' . self::e($v) . '</AllowedMethod>';
+            }
+            foreach ($rule->allowedOrigins as $v) {
+                $xml .= '<AllowedOrigin>' . self::e($v) . '</AllowedOrigin>';
+            }
+            foreach ($rule->exposeHeaders as $v) {
+                $xml .= '<ExposeHeader>' . self::e($v) . '</ExposeHeader>';
+            }
+            if ($rule->maxAgeSeconds !== null) {
+                $xml .= '<MaxAgeSeconds>' . $rule->maxAgeSeconds . '</MaxAgeSeconds>';
+            }
+            $xml .= '</CORSRule>';
+        }
+
+        return $xml . self::close('CORSConfiguration');
+    }
+
     private static function open(string $tag): string
     {
         return '<?xml version="1.0" encoding="UTF-8"?>' . "\n"

@@ -21,6 +21,7 @@ declare(strict_types=1);
 
 namespace PhpS3\Meta;
 
+use PhpS3\S3\Cors\CorsConfiguration;
 use PhpS3\S3\Exception\S3Exception;
 
 /**
@@ -84,6 +85,26 @@ final class BucketRepository
     public function delete(int $bucketId): void
     {
         $this->db->run('DELETE FROM buckets WHERE id = ?', [$bucketId]);
+    }
+
+    /** The bucket's CORS configuration; null when the bucket or the configuration is missing. */
+    public function findCors(string $name): ?CorsConfiguration
+    {
+        $row = $this->db->one('SELECT cors_json FROM buckets WHERE name = ?', [$name]);
+        $json = $row['cors_json'] ?? null;
+
+        return is_string($json) && $json !== '' ? CorsConfiguration::fromJson($json) : null;
+    }
+
+    /** Replace the bucket's CORS configuration (PutBucketCors replaces, never merges). */
+    public function putCors(int $bucketId, CorsConfiguration $config): void
+    {
+        $this->db->run('UPDATE buckets SET cors_json = ? WHERE id = ?', [$config->toJson(), $bucketId]);
+    }
+
+    public function deleteCors(int $bucketId): void
+    {
+        $this->db->run('UPDATE buckets SET cors_json = NULL WHERE id = ?', [$bucketId]);
     }
 
     /** @return array{name: int, bytes: int, objects: int} per-bucket usage for an owner */

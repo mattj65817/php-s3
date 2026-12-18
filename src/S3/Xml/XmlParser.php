@@ -128,6 +128,59 @@ final class XmlParser
         return $parts;
     }
 
+    /**
+     * PutBucketCors request body. Only the structure is checked here: every
+     * child is a known element and every scalar appears at most once. Value
+     * rules live in CorsConfiguration.
+     *
+     * @return list<array{ID: ?string, AllowedOrigin: list<string>, AllowedMethod: list<string>, AllowedHeader: list<string>, ExposeHeader: list<string>, MaxAgeSeconds: ?string}>
+     */
+    public static function corsConfiguration(string $body): array
+    {
+        $root = self::root($body, 'CORSConfiguration');
+
+        $rules = [];
+        foreach ($root->childNodes as $child) {
+            if (!$child instanceof \DOMElement) {
+                continue;
+            }
+            if ($child->localName !== 'CORSRule') {
+                throw S3Exception::malformedXml("Unexpected element <{$child->localName}> in CORSConfiguration.");
+            }
+            $rule = [
+                'ID' => null,
+                'AllowedOrigin' => [],
+                'AllowedMethod' => [],
+                'AllowedHeader' => [],
+                'ExposeHeader' => [],
+                'MaxAgeSeconds' => null,
+            ];
+            foreach ($child->childNodes as $field) {
+                if (!$field instanceof \DOMElement) {
+                    continue;
+                }
+                $name = $field->localName;
+                $value = trim($field->textContent);
+                if (!array_key_exists($name, $rule)) {
+                    throw S3Exception::malformedXml("Unexpected element <{$name}> in CORSRule.");
+                }
+                if ($value === '' && $name !== 'ID') {
+                    throw S3Exception::malformedXml("<{$name}> must not be empty.");
+                }
+                if (is_array($rule[$name])) {
+                    $rule[$name][] = $value;
+                } elseif ($rule[$name] !== null) {
+                    throw S3Exception::malformedXml("<{$name}> may appear only once in a CORSRule.");
+                } else {
+                    $rule[$name] = $value;
+                }
+            }
+            $rules[] = $rule;
+        }
+
+        return $rules;
+    }
+
     /** Strip optional surrounding double quotes from an ETag value. */
     public static function unquoteEtag(string $etag): string
     {

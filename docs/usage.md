@@ -128,9 +128,79 @@ rclone lsf php-s3:my-bucket
 rclone copy ./files php-s3:my-bucket/files
 ```
 
+## Browser uploads (CORS)
+
+A web page on another origin can upload to and download from php-s3 with presigned URLs
+once the bucket has a CORS configuration. Configure it through the S3 API, exactly as on
+Amazon S3, MinIO or Wasabi; there is no php-s3-specific setting.
+
+Save the rules as `cors.json`:
+
+```json
+{
+  "CORSRules": [
+    {
+      "ID": "browser-uploads",
+      "AllowedOrigins": ["https://app.example.com"],
+      "AllowedMethods": ["PUT", "GET", "HEAD"],
+      "AllowedHeaders": ["*"],
+      "ExposeHeaders": ["ETag"],
+      "MaxAgeSeconds": 3000
+    }
+  ]
+}
+```
+
+Apply, read back and remove it with the bucket owner's key:
+
+```bash
+aws s3api put-bucket-cors --bucket my-bucket --cors-configuration file://cors.json --endpoint-url https://storage.example.com
+```
+
+```bash
+aws s3api get-bucket-cors --bucket my-bucket --endpoint-url https://storage.example.com
+```
+
+```bash
+aws s3api delete-bucket-cors --bucket my-bucket --endpoint-url https://storage.example.com
+```
+
+Then the page can use presigned URLs with `fetch()`:
+
+```js
+const put = await fetch(presignedPutUrl, { method: 'PUT', body: file });
+const etag = put.headers.get('ETag'); // readable because the rule exposes ETag
+const data = await (await fetch(presignedGetUrl)).blob();
+```
+
+How it behaves:
+
+- Up to 100 rules per bucket, evaluated in order. `AllowedOrigins` and `AllowedHeaders`
+  may contain one `*` each, for example `https://*.example.com` or `x-amz-*`.
+- Only the bucket's owner can read, change or delete the configuration. A new
+  `put-bucket-cors` replaces the old one.
+- The browser's `OPTIONS` preflight is answered without a signature, as on S3. When no
+  rule matches, or the bucket has no configuration, it gets `403 AccessForbidden` and the
+  browser blocks the request.
+- List `ETag` in `ExposeHeaders` if the page needs it, for example for multipart uploads.
+- CORS covers the S3 API only, not the `/_admin` console.
+- AWS CLI v1 signs `aws s3 presign` URLs with SigV2 unless the profile sets
+  `s3 = signature_version = s3v4`; php-s3 accepts only SigV4.
+
+To check that your web server passes preflights through to php-s3:
+
+```bash
+curl -i -X OPTIONS https://storage.example.com/my-bucket/test.txt -H 'Origin: https://app.example.com' -H 'Access-Control-Request-Method: PUT'
+```
+
+Expect `200` with `Access-Control-Allow-Origin` (or `403` with `AccessForbidden` XML if no
+rule matches). Any other answer, or no XML body on a `403`, means the web server answered
+the request itself.
+
 ## S3 behavior and limits
 
-- Requests require SigV4; unsigned browser access is rejected.
+- Requests require SigV4; unsigned browser access is rejected. The one exception is the
+  CORS `OPTIONS` preflight, which carries no credentials on any S3 service.
 - Region is a signing label and must match the server’s setting.
 - Path-style URLs are supported and recommended.
 - Existing API operations remain available, including ListObjects v1/v2, multipart upload, CopyObject, batch delete, presigned URLs, range reads, and streaming.

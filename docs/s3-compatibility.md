@@ -34,12 +34,33 @@ podman exec -w "$PWD" lerd-php85-fpm sh tmp/smoke.sh   # expect: SMOKE OK
 | Multipart | `ListParts`, `ListMultipartUploads`, `AbortMultipartUpload` | <span class="mark mark--yes">yes</span> | smoke 8 |
 | Multipart | Errors: `InvalidPart`, `EntityTooSmall`, `NoSuchUpload`, `InvalidPartOrder` | <span class="mark mark--yes">yes</span> | smoke 8, `MultipartStorageTest` |
 | Multipart | `ListParts`/parts storage, part validation (1..10000, ≤5 GiB) | <span class="mark mark--yes">yes</span> | `MultipartRepositoryTest`, `MultipartStorageTest` |
+| CORS | `PutBucketCors` (≤100 rules, 64 KB, optional `Content-MD5`), `GetBucketCors` (`NoSuchCORSConfiguration` 404), `DeleteBucketCors` (204), bucket owner only | <span class="mark mark--yes">yes</span> | functional `BucketCorsTest` (aws-sdk-php) and AWS CLI 1.46 against `php -S` + MariaDB 10.11, `CorsConfigurationTest`, `CorsHandlerTest`, `CrossTenantAccessTest`, `OperationResolverTest` |
+| CORS | `OPTIONS` preflight (unauthenticated; `AccessForbidden` 403 on no match or no configuration) | <span class="mark mark--yes">yes</span> | functional `BucketCorsTest` (pass, wrong origin, wrong method), curl through Apache 2.4 + `public/.htaccess`, `CorsHandlerTest` |
+| CORS | `Access-Control-*` headers on actual responses, errors and presigned requests included | <span class="mark mark--yes">yes</span> | functional `BucketCorsTest` (presigned PUT/GET, 404), Chromium: cross-origin presigned `PUT` + `GET` + `HEAD` with `fetch()`, `ETag` readable |
 
 ## Known deviations
 
 | Deviation | Why | Impact |
 |---|---|---|
 | `CreateBucket` omits AWS's `Location: /bucket` header | PHP forces `header('Location: …')` to a 302 unless the status is already 201/3xx; forcing the code back to 200 afterwards makes LiteSpeed/LSAPI (Hostinger shared hosting) return a bare 500. Observed live; `Response::send()` now sets the status before headers, but a true 200 + Location is not emittable. | None for real clients: aws-cli, boto3 and the AWS SDKs key off the 200 status and do not read this header. |
+
+## CORS notes
+
+- CORS applies to the S3 API only. `/_admin` and `/_console` never send `Access-Control-*`
+  headers and never answer a preflight.
+- Rules are evaluated in order; the first match wins. Origins compare case-sensitively,
+  methods exactly (`GET`, `PUT`, `HEAD`, `POST`, `DELETE`), request headers
+  case-insensitively. `AllowedOrigin` and `AllowedHeader` may each hold one `*`.
+- A rule whose only matching origin is `*` answers `Access-Control-Allow-Origin: *`; any
+  other match echoes the request's `Origin` and adds `Access-Control-Allow-Credentials:
+  true`, as S3 does.
+- The preflight is the only unauthenticated request php-s3 answers. It reveals nothing
+  beyond whether the bucket's rules admit the request, which is S3's behaviour too.
+- Not yet verified in Firefox or Safari: the browser proof above ran in Chromium only.
+  The wire behaviour they depend on (preflight answer, exposed `ETag`) is the same.
+- Some hosts answer `OPTIONS` themselves before PHP runs. Apache 2.4 with the shipped
+  `public/.htaccess` passes it to `index.php`; check yours with the `curl -X OPTIONS`
+  command in [Usage](usage.md#browser-uploads-cors).
 
 ## Remaining queue
 

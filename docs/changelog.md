@@ -2,6 +2,15 @@
 
 Notable changes land here, newest first. The structure follows the repository history, so every entry maps to real commits.
 
+## 2026-12-18 · Bucket CORS
+
+- **Added** `PutBucketCors`, `GetBucketCors` and `DeleteBucketCors`, configured with `aws s3api put-bucket-cors` like Amazon S3, MinIO and Wasabi. Up to 100 rules per bucket; only the bucket's owner can manage them.
+- **Added** unauthenticated `OPTIONS` preflight for bucket and object paths, matched against the bucket's rules in order with S3's wildcard rules. No match answers `403 AccessForbidden`.
+- **Added** `Access-Control-Allow-Origin`, `Access-Control-Expose-Headers` and `Vary: Origin` on responses whose `Origin` and method match a rule, including errors and presigned requests, so a browser page can upload with a presigned `PUT` and read the `ETag`.
+- **Changed** schema version 9 adds a nullable `buckets.cors_json` column; `php cli/php-s3.php migrate` applies it.
+- **Docs** CORS rows in the compatibility matrix and a browser-uploads section in the usage guide. CORS covers the S3 API only, not `/_admin`.
+- **Tests** 409 PHPUnit tests and 1381 assertions pass; the CORS functional test passed against a live server with the AWS SDK for PHP, and the AWS CLI and Chromium were run by hand.
+
 ## v0.5.4 · 2026-10-13 · Clearer bucket creation guidance
 
 - **Changed** admin and user bucket forms explain the lowercase naming rules before submission and prevent mobile auto-capitalization.

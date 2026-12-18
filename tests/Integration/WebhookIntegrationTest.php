@@ -67,7 +67,7 @@ final class WebhookIntegrationTest extends TestCase
         $config['dsn'] .= ';dbname=' . $this->databaseName;
         $this->db = new Database($config);
         $migrations = new Migrations($this->db);
-        self::assertSame([1, 2, 3, 4, 5, 6, 7, 8], $migrations->migrate());
+        self::assertSame([1, 2, 3, 4, 5, 6, 7, 8, 9], $migrations->migrate());
         self::assertSame([], $migrations->migrate());
         $this->owner = $this->db->insert("INSERT INTO users (username, password_hash, role, status, created_at) VALUES ('webhook-test', 'unused', 'admin', 'active', UTC_TIMESTAMP())");
         $buckets = new BucketRepository($this->db);

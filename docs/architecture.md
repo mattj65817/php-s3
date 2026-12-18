@@ -458,10 +458,10 @@ as supported only when a test proves it through a real client.
   support-matrix CI test (PHP suite with `aws/aws-sdk-php` already runs in the smoke).
 
 ### Advanced (Phase 5)
-- Per-bucket CORS configuration, public-read via bucket policy, virtual-hosted-style
-  addressing hardening, and orphan-scan recovery tooling remain future work. Quotas,
-  account/key authorization, admin usage screens, audit logs, and opportunistic GC are now
-  implemented.
+- Public-read via bucket policy, virtual-hosted-style addressing hardening, and
+  orphan-scan recovery tooling remain future work. Quotas, account/key authorization,
+  admin usage screens, audit logs, opportunistic GC and per-bucket CORS
+  (`PutBucketCors`/`GetBucketCors`/`DeleteBucketCors` plus preflight) are now implemented.
 
 ### Experimental (later / community)
 - Object versioning, lifecycle rules, object tagging, notifications, secondary storage

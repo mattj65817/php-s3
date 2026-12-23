@@ -20,7 +20,7 @@
 ## Architectural Invariants (Non-Negotiable)
 - **Zero runtime dependencies:** `vendor/` is strictly dev-only (PHPUnit and test SDK). The core must never depend on external Composer packages at runtime.
 - **Transport isolation:** No `$_SERVER` access outside `src/Http/`.
-- **Strict SigV4 always:** No auth bypass flags, no simple-auth switches, no anonymous access in v1.
+- **Strict SigV4 always:** No auth bypass flags, no simple-auth switches. The only anonymous access is `GET`/`HEAD` of objects in folders the bucket owner has explicitly made public (`src/S3/PublicPrefixes.php`); a request that carries credentials is always verified.
 - **Streaming everything:** Keep memory usage under 16 MiB regardless of payload size (use 64 KiB stream loops).
 - **Communication style:** No emojis anywhere in code, commit messages, or documentation.
 

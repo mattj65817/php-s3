@@ -2,6 +2,12 @@
 
 Notable changes land here, newest first. The structure follows the repository history, so every entry maps to real commits.
 
+## 2026-12-23 · Public folders
+
+- **Added** public folders: a bucket owner can list folders in the file manager whose files anyone can `GET` or `HEAD` without a signature. Listing, writes and all other files still require SigV4, and a request that carries credentials is always verified.
+- **Changed** schema version 10 adds a nullable `buckets.public_prefixes_json` column. Run `php cli/php-s3.php migrate` when upgrading; until then the file manager and unsigned object requests return an error. Existing buckets stay private.
+- **Tests** 447 PHPUnit tests; the upgrade from schema 9, the console form and a cross-origin `<img>` in Chromium were checked by hand against MariaDB 10.11.
+
 ## 2026-12-18 · Bucket CORS
 
 - **Added** `PutBucketCors`, `GetBucketCors` and `DeleteBucketCors`, configured with `aws s3api put-bucket-cors` like Amazon S3, MinIO and Wasabi. Up to 100 rules per bucket; only the bucket's owner can manage them.

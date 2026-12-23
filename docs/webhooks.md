@@ -168,7 +168,7 @@ the already-encoded string.
 | PUT | `s3:ObjectCreated:Put` | `PutObject`; browser uploads in the admin and user file managers |
 | PUT | `s3:ObjectCreated:Copy` | `CopyObject`; copies made in the file managers |
 | PUT | `s3:ObjectCreated:CompleteMultipartUpload` | A multipart upload completes |
-| GET | `s3:ObjectAccessed:Get` | A `GetObject` returns `200` or `206` (range reads included), including presigned URLs, downloads, and share links. Not emitted for `HEAD` or `304`. |
+| GET | `s3:ObjectAccessed:Get` | A `GetObject` returns `200` or `206` (range reads included), including presigned URLs, downloads, share links, and unsigned downloads from public folders (`principalId` is `anonymous`). Not emitted for `HEAD` or `304`. |
 | DELETE | `s3:ObjectRemoved:Delete` | `DeleteObject`, each key in `DeleteObjects`, and deletions in the file managers. Only emitted if the object existed. |
 
 ### Body shape

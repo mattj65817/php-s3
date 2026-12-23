@@ -405,8 +405,11 @@ exactly (clients branch on them).
   *before* bucket existence is revealed (403 not 404 — buckie's ordering, applied to all
   methods including GET).
 - Admin panel uses separate session auth (users table) — never shares the S3 auth path.
-- Bucket-level ACLs, policies, public objects: Phase "Advanced" (presigned URLs cover most
-  sharing needs earlier).
+- Public folders: an unsigned `GetObject`/`HeadObject` whose key falls under one of the
+  bucket's `public_prefixes_json` entries is served before `Authenticator` runs, if the
+  owner is active. Every other unsigned request falls through to `Authenticator` and gets
+  its usual error, so private and missing keys look the same. Requests carrying any
+  credentials never take this path. ACLs and bucket policies are not implemented.
 
 ### 6.3 Presigned URLs (Phase 4 — implemented)
 
@@ -458,10 +461,11 @@ as supported only when a test proves it through a real client.
   support-matrix CI test (PHP suite with `aws/aws-sdk-php` already runs in the smoke).
 
 ### Advanced (Phase 5)
-- Public-read via bucket policy, virtual-hosted-style addressing hardening, and
+- Bucket policies, virtual-hosted-style addressing hardening, and
   orphan-scan recovery tooling remain future work. Quotas, account/key authorization,
   admin usage screens, audit logs, opportunistic GC and per-bucket CORS
-  (`PutBucketCors`/`GetBucketCors`/`DeleteBucketCors` plus preflight) are now implemented.
+  (`PutBucketCors`/`GetBucketCors`/`DeleteBucketCors` plus preflight) and public folders are
+  now implemented.
 
 ### Experimental (later / community)
 - Object versioning, lifecycle rules, object tagging, notifications, secondary storage

@@ -246,6 +246,10 @@ SQL,
         // v9 — per-bucket CORS configuration (PutBucketCors), stored as the
         // validated rule list in JSON. NULL means the bucket has none.
         9 => 'ALTER TABLE buckets ADD COLUMN cors_json MEDIUMTEXT NULL;',
+
+        // v10 — folders readable without a signature, as a JSON list of key
+        // prefixes. NULL means the bucket is entirely private.
+        10 => 'ALTER TABLE buckets ADD COLUMN public_prefixes_json MEDIUMTEXT NULL;',
     ];
 
     public function __construct(private readonly Database $db)

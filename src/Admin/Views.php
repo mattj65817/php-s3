@@ -22,6 +22,8 @@ declare(strict_types=1);
 namespace PhpS3\Admin;
 
 use PhpS3\Http\Response;
+use PhpS3\S3\KeySanitizer;
+use PhpS3\S3\PublicPrefixes;
 
 /**
  * Server-rendered admin templates (no framework, no build step).
@@ -167,11 +169,11 @@ h2 { font: 600 .72rem var(--mono); text-transform: uppercase; letter-spacing: .1
 
 /* forms ---------------------------------------------------------------- */
 label { display: block; font: 600 .72rem var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 .3rem; }
-input, select { width: 100%; padding: .5rem .6rem; margin: 0 0 .9rem; border: 1px solid var(--rule-strong); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: inherit; transition: border-color .12s ease-out, box-shadow .12s ease-out; }
-input:hover, select:hover { border-color: var(--faint); }
-input:focus, select:focus { outline: none; border-color: var(--stamp); box-shadow: 0 0 0 2px var(--stamp-soft); }
+input, select, textarea { width: 100%; padding: .5rem .6rem; margin: 0 0 .9rem; border: 1px solid var(--rule-strong); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: inherit; transition: border-color .12s ease-out, box-shadow .12s ease-out; }
+input:hover, select:hover, textarea:hover { border-color: var(--faint); }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--stamp); box-shadow: 0 0 0 2px var(--stamp-soft); }
 input[readonly] { background: var(--sunken); }
-input.mono { font-family: var(--mono); }
+input.mono, textarea.mono { font-family: var(--mono); }
 .inline { display: flex; gap: .8rem; align-items: start; }
 .inline > div { flex: 1; min-width: 0; }
 .row { display: flex; gap: .6rem; align-items: center; margin-bottom: .9rem; }
@@ -287,7 +289,7 @@ progress { width: 100%; margin-top: .6rem; }
   .inline { flex-direction: column; gap: 0; }
   .row { flex-wrap: wrap; }
   .row input, .row select { flex: 1 1 180px; }
-  input, select, button { font-size: 16px; }
+  input, select, textarea, button { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
@@ -502,7 +504,7 @@ CSS;
             <section class="panel"><h2>Delivery</h2><p>Webhook events are sent by <code>php cli/php-s3.php webhook:deliver</code>, which must be scheduled with cron after installation (every minute recommended; adjust for your environment). Events are queued immediately. A failed POST is retried after 5 minutes, then every 15 minutes; no attempt is made once 24 hours have passed since the first attempt. Any 2xx response acknowledges delivery. Delivery is at least once; consumers should deduplicate using the sequencer.</p></section>'));
     }
 
-    public static function files(array $user, array $buckets, string $selected, array $objects, string $csrf, string $prefix = '', array $prefixes = []): Response
+    public static function files(array $user, array $buckets, string $selected, array $objects, string $csrf, string $prefix = '', array $prefixes = [], ?PublicPrefixes $public = null, string $endpoint = ''): Response
     {
         $flash = $_SESSION['flash'] ?? null;
         unset($_SESSION['flash']);
@@ -581,7 +583,7 @@ CSS;
         </div>' . $upload . '
         <div class="files-layout"><div class="panel"><h2>Objects</h2><label for="filter">Filter visible objects</label><input id="filter" type="search" placeholder="Search this page"><label><input id="sort" type="checkbox" style="width:auto"> Sort by name</label>'
         . '<div class="table-scroll"><table><thead><tr><th>' . self::selectAllCheckbox() . 'File</th><th class="num">Size</th><th>Modified</th><th></th></tr></thead><tbody id="object-rows">' . $rows . '</tbody></table></div></div>'
-        . self::selectionActions('/_admin/files', $csrf, $selected, $prefix) . '</div>
+        . self::selectionActions('/_admin/files', $csrf, $selected, $prefix) . '</div>' . self::publicFolders('/_admin/files', $csrf, $selected, $prefix, $public, $endpoint) . '
         <p class="muted">Signed in as <strong>' . self::e($user['username']) . '</strong> · <a href="/_admin">Dashboard</a></p>'
         . self::filesScript('/_admin/files', $csrf, $selected, $prefix));
 
@@ -856,7 +858,7 @@ CSS;
         return Response::html(200, self::layout('Buckets — php-s3', $body));
     }
 
-    public static function consoleFiles(array $user, array $buckets, string $selected, string $prefix, array $objects, array $prefixes, string $csrf): Response
+    public static function consoleFiles(array $user, array $buckets, string $selected, string $prefix, array $objects, array $prefixes, string $csrf, ?PublicPrefixes $public = null, string $endpoint = ''): Response
     {
         $flash = $_SESSION['flash'] ?? null; unset($_SESSION['flash']);
         $flashHtml = '';
@@ -895,6 +897,7 @@ CSS;
         $body = $flashHtml . '<div class="panel"><h1>File manager</h1>' . $picker . '<p class="muted">' . $crumb . '</p><label for="filter">Filter visible objects</label><input id="filter" type="search" placeholder="Search this page"><label><input id="sort" type="checkbox" style="width:auto"> Sort by name</label></div>' . $upload . '<div class="files-layout"><div class="panel">'
             . '<div class="table-scroll"><table><thead><tr><th>' . self::selectAllCheckbox() . 'Name</th><th class="num">Size</th><th>Modified</th><th></th></tr></thead><tbody id="object-rows">' . $rows . '</tbody></table></div></div>'
             . self::selectionActions('/_console/files', $csrf, $selected, $prefix) . '</div>'
+            . self::publicFolders('/_console/files', $csrf, $selected, $prefix, $public, $endpoint)
             . self::filesScript('/_console/files', $csrf, $selected, $prefix);
         return Response::html(200, self::layout('File manager — php-s3', $body));
     }
@@ -1059,6 +1062,29 @@ CSS;
      * Shared file-manager behaviour (selection, filter, sort, copy, duplicate, drop-zone
      * upload with progress) — identical on the admin and console pages.
      */
+    private static function publicFolders(string $base, string $csrf, string $selected, string $prefix, ?PublicPrefixes $public, string $endpoint): string
+    {
+        if ($public === null) {
+            return '';
+        }
+        $urls = '';
+        foreach ($public->prefixes as $folder) {
+            $urls .= '<li class="mono">' . self::e($endpoint . '/' . $selected . '/' . KeySanitizer::encodeForUri($folder)) . '</li>';
+        }
+
+        return '<div class="panel" id="public-folders"><h2>Public folders</h2>'
+            . '<p class="hint">Anyone can view and download every file in these folders, now and in future, without signing in. Listing, uploads and all other files still require an access key.</p>'
+            . ($urls === '' ? '' : '<p>Files are available at these addresses, followed by the file name:</p><ul>' . $urls . '</ul>')
+            . '<form method="post" action="' . $base . '"><input type="hidden" name="_csrf" value="' . self::e($csrf) . '">'
+            . '<input type="hidden" name="action" value="public_prefixes"><input type="hidden" name="bucket" value="' . self::e($selected) . '">'
+            . '<input type="hidden" name="prefix" value="' . self::e($prefix) . '">'
+            . '<label for="f-public">Folders, one per line</label>'
+            // The newline after the tag is dropped by HTML parsers.
+            . '<textarea id="f-public" name="public_prefixes" rows="3" class="mono" placeholder="public/pictures/" autocapitalize="none" spellcheck="false">' . "\n" . self::e($public->toText()) . '</textarea>'
+            . '<p class="hint">Paths are relative to the bucket and include subfolders. Remove a line to make that folder private again.</p>'
+            . '<button type="submit">Save public folders</button></form></div>';
+    }
+
     private static function filesScript(string $base, string $csrf, string $selected, string $prefix): string
     {
         return '<script>(function(){'

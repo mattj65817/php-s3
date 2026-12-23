@@ -47,6 +47,26 @@ final class Authenticator
     }
 
     /**
+     * True when the request makes no attempt to authenticate. Anything that
+     * carries credentials, however malformed or expired, is not unsigned and
+     * must go through authenticate().
+     */
+    public static function isUnsigned(Request $request): bool
+    {
+        if ($request->header('authorization') !== null) {
+            return false;
+        }
+        foreach (array_keys($request->query()) as $name) {
+            $name = strtolower($name);
+            if (str_starts_with($name, 'x-amz-') || $name === 'awsaccesskeyid' || $name === 'signature') {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * @throws S3Exception with the exact AWS error code
      */
     public function authenticate(Request $request): AuthContext

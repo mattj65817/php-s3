@@ -37,6 +37,7 @@ use PhpS3\Meta\UserRepository;
 use PhpS3\Meta\WebhookRepository;
 use PhpS3\S3\BucketNameValidator;
 use PhpS3\S3\KeySanitizer;
+use PhpS3\S3\PublicPrefixes;
 use PhpS3\S3\Exception\S3Exception;
 use PhpS3\Storage\StorageInterface;
 
@@ -235,7 +236,8 @@ final class AdminKernel
                         ? ['objects' => [], 'prefixes' => []]
                         : $this->objects->list((int) $bucketRow['id'], $prefix, '/', 1000, null);
 
-                    return Views::files($user, $owned, $bucketName, $listing['objects'], $this->csrf(), $prefix, $listing['prefixes']);
+                    return Views::files($user, $owned, $bucketName, $listing['objects'], $this->csrf(), $prefix, $listing['prefixes'],
+                        $bucketRow === null ? null : $this->buckets->publicPrefixes((int) $bucketRow['id']), $this->endpoint($request));
                 }
                 if ($method === 'POST') {
                     return $this->fileAction($request, $user);
@@ -305,6 +307,8 @@ final class AdminKernel
                 $listing['objects'],
                 $listing['prefixes'],
                 $csrf,
+                $bucketRow === null ? null : $this->buckets->publicPrefixes((int) $bucketRow['id']),
+                $this->endpoint($request),
             );
         }
         if ($path === '/_console/keys') {
@@ -1020,6 +1024,20 @@ final class AdminKernel
                     'expires_seconds' => 3600,
                 ], $request->remoteAddr, $request->header('user-agent'));
                 $_SESSION['flash'] = 'Share link (expires in 1 hour): ' . $url;
+            } elseif ($action === 'public_prefixes') {
+                // A missing or array field must not silently withdraw access.
+                if (!is_string($input['public_prefixes'] ?? null)) {
+                    throw new \InvalidArgumentException('Enter one public folder per line.');
+                }
+                $public = PublicPrefixes::fromText($input['public_prefixes']);
+                $this->buckets->putPublicPrefixes((int) $bucket['id'], $public);
+                $this->audit()->record('bucket.public_prefixes_changed', $user['id'], $user['username'], [
+                    'bucket' => $bucketName,
+                    'public_prefixes' => $public->prefixes,
+                ], $request->remoteAddr, $request->header('user-agent'));
+                $_SESSION['flash'] = $public->prefixes === []
+                    ? 'This bucket has no public folders.'
+                    : 'Public folders saved. Anyone can now download the files in them.';
             }
         } catch (\Throwable $e) {
             $this->audit()->record(

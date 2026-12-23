@@ -33,6 +33,7 @@ use PhpS3\Meta\ObjectRepository;
 use PhpS3\Meta\QuotaRepository;
 use PhpS3\Meta\UserRepository;
 use PhpS3\Meta\WebhookRepository;
+use PhpS3\S3\BucketNameValidator;
 use PhpS3\S3\Exception\S3Exception;
 use PhpS3\S3\Handlers\BucketHandler;
 use PhpS3\S3\Handlers\CorsHandler;
@@ -143,6 +144,11 @@ final class Kernel
 
         $operation = OperationResolver::resolve($request, $parsed);
 
+        $public = $this->publicObject($request, $parsed, $operation);
+        if ($public !== null) {
+            return $public;
+        }
+
         try {
             $auth = $this->authenticator()->authenticate($request);
         } catch (S3Exception $e) {
@@ -211,6 +217,32 @@ final class Kernel
             }
             throw $e;
         }
+    }
+
+    /**
+     * Answer an unsigned GET/HEAD of an object in one of its bucket's public
+     * folders. Null for everything else, which then needs a signature: a
+     * private key, a missing key and a missing bucket all get the same reply.
+     *
+     * @param array{scope: string, bucket: ?string, key: ?string, is_admin: bool} $parsed
+     */
+    private function publicObject(Request $request, array $parsed, S3Operation $op): ?Response
+    {
+        if (!in_array($op, [S3Operation::ObjectGet, S3Operation::ObjectHead], true)
+            || !Authenticator::isUnsigned($request)
+            || !BucketNameValidator::isValid((string) $parsed['bucket'])
+        ) {
+            return null;
+        }
+        $bucketId = $this->buckets()->publicBucketId((string) $parsed['bucket'], (string) $parsed['key']);
+
+        return $bucketId === null ? null : $this->services()->object->getPublic(
+            $request,
+            (string) $parsed['bucket'],
+            $bucketId,
+            (string) $parsed['key'],
+            $op === S3Operation::ObjectHead,
+        );
     }
 
     /**

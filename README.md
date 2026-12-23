@@ -90,6 +90,8 @@ writing a line of code (audit: [project research](docs/research.md)):
   bucket-scoped API keys, audit logs, and account/session controls
 - **File manager and sharing** — browser uploads, copy/download/delete, and temporary
   signed links that can be shared without making a bucket public
+- **Public folders** — owners can open chosen folders for unsigned downloads and `<img>`
+  tags; everything else in the bucket stays private
 - **Minimal admin** — session login with throttling, access-key management, bucket
   overview, usage stats, audit log
 - **CLI** — `migrate`, `gc` (expired uploads + orphan temp files), `key:create`, `doctor`
@@ -308,7 +310,8 @@ and administers those resources; php-s3 does not provide hosted storage.
 
 ## Security
 
-- Strict SigV4 with **no bypass flags and no "simple auth" mode** — every S3 request signed
+- Strict SigV4 with **no bypass flags and no "simple auth" mode** — every S3 request signed,
+  except downloads from folders the owner made public and the CORS preflight
 - Account sessions and S3 credentials both require active accounts; bucket ownership,
   key bucket scopes, and read/write permissions are enforced on the server
 - Permission checked **before** existence (403 ≠ 404, anti-enumeration)
@@ -385,7 +388,7 @@ evidence lives in the [S3 compatibility guide](docs/s3-compatibility.md).
 | 2 · Architecture | Design decisions recorded before code | ✅ [Architecture](docs/architecture.md) |
 | 3 · MVP | SigV4, buckets, objects, ranges, listing, installer, CLI | ✅ shipped |
 | 4 · S3 compatibility | Presigned, DeleteObjects, multipart, aws-chunked | ✅ shipped · [matrix](docs/s3-compatibility.md) |
-| 5 · Hardening | S3 rate limits, quotas, CORS, public-read policy, recovery | 🚧 in progress |
+| 5 · Hardening | S3 rate limits, quotas, CORS, public folders, recovery | 🚧 in progress |
 | 6 · Documentation | Deployment guides, boto3/rclone suites, SDK matrix CI | 🚧 next |
 
 **Contributions welcome** — especially: boto3 compatibility suite, rclone/AWS CLI smoke

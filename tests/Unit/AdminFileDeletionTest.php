@@ -124,6 +124,34 @@ final class AdminFileDeletionTest extends TestCase
         return $this->kernel->handle($request);
     }
 
+    public function testOwnerManagesPublicFoldersFromTheFilePage(): void
+    {
+        $this->db->pdo()->exec('ALTER TABLE buckets ADD COLUMN public_prefixes_json TEXT');
+        $stored = fn (int $id): ?string => $this->db->one('SELECT public_prefixes_json AS p FROM buckets WHERE id = ?', [$id])['p'];
+        $save = fn (array $fields): Response => $this->delete($fields + ['action' => 'public_prefixes']);
+
+        self::assertSame(303, $save(['public_prefixes' => "public/pictures\r\n"])->status);
+        self::assertSame('["public/pictures/"]', $stored(1));
+        self::assertSame(1, (int) $this->db->one("SELECT COUNT(*) AS c FROM audit_log WHERE event_type = 'bucket.public_prefixes_changed'")['c']);
+
+        $page = $this->kernel->handle(php_s3_test_request('GET', '/_admin/files?bucket=demo-bucket', ['Host' => 's3.example.test']));
+        self::assertStringContainsString('http://s3.example.test/demo-bucket/public/pictures/', $page->body);
+        self::assertStringContainsString("\npublic/pictures/</textarea>", $page->body);
+
+        // Invalid or absent input leaves the saved list alone.
+        $save(['public_prefixes' => '/']);
+        self::assertStringContainsString('must not start with', $_SESSION['flash']);
+        $save([]);
+        self::assertSame('["public/pictures/"]', $stored(1));
+
+        // Another account's bucket is refused.
+        $save(['bucket' => 'other-bucket', 'public_prefixes' => 'public/']);
+        self::assertNull($stored(2));
+
+        $save(['public_prefixes' => '']);
+        self::assertNull($stored(1));
+    }
+
     public function testMixedSelectionDeletesDescendantsAndPreservesOtherObjects(): void
     {
         $removed = [];

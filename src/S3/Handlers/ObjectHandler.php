@@ -59,12 +59,21 @@ final class ObjectHandler
         return match ($op) {
             S3Operation::ObjectPut => $this->put($request, $auth, $bucket, (int) $bucketRow['id'], (string) $key),
             S3Operation::ObjectCopy => $this->copy($request, $auth, $bucket, (int) $bucketRow['id'], (string) $key),
-            S3Operation::ObjectGet => $this->get($request, $auth, $bucket, (int) $bucketRow['id'], (string) $key, false),
-            S3Operation::ObjectHead => $this->get($request, $auth, $bucket, (int) $bucketRow['id'], (string) $key, true),
+            S3Operation::ObjectGet => $this->get($request, $auth->accessKeyId, $bucket, (int) $bucketRow['id'], (string) $key, false),
+            S3Operation::ObjectHead => $this->get($request, $auth->accessKeyId, $bucket, (int) $bucketRow['id'], (string) $key, true),
             S3Operation::ObjectDelete => $this->delete($request, $auth, $bucket, (int) $bucketRow['id'], (string) $key),
             S3Operation::ObjectsDelete => $this->deleteObjects($request, $auth, $bucket, (int) $bucketRow['id']),
             default => throw S3Exception::methodNotAllowed(),
         };
+    }
+
+    /**
+     * Unsigned GetObject/HeadObject. The caller must already have established
+     * that the key is public (BucketRepository::publicBucketId).
+     */
+    public function getPublic(Request $request, string $bucket, int $bucketId, string $key, bool $head): Response
+    {
+        return $this->get($request, 'anonymous', $bucket, $bucketId, $key, $head);
     }
 
     private function requireBucket(string $bucket): array
@@ -337,7 +346,7 @@ final class ObjectHandler
 
     /* ----------------------------------------------------------- GET */
 
-    private function get(Request $request, AuthContext $auth, string $bucket, int $bucketId, string $key, bool $head): Response
+    private function get(Request $request, string $principal, string $bucket, int $bucketId, string $key, bool $head): Response
     {
         $object = $this->objects->get($bucketId, $key);
         if ($object === null) {
@@ -346,7 +355,7 @@ final class ObjectHandler
 
         $response = $this->responder->get($request, $object, $head);
         if (!$head && in_array($response->status, [200, 206], true)) {
-            $this->webhooks?->enqueue($request, 'GET', 's3:ObjectAccessed:Get', $bucket, $key, $auth->accessKeyId, $object, $response->headers);
+            $this->webhooks?->enqueue($request, 'GET', 's3:ObjectAccessed:Get', $bucket, $key, $principal, $object, $response->headers);
         }
         return $response;
     }

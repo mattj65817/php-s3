@@ -23,6 +23,7 @@ namespace PhpS3\Meta;
 
 use PhpS3\S3\Cors\CorsConfiguration;
 use PhpS3\S3\Exception\S3Exception;
+use PhpS3\S3\PublicPrefixes;
 
 /**
  * Bucket metadata. Directory creation is the storage layer's job; this
@@ -105,6 +106,36 @@ final class BucketRepository
     public function deleteCors(int $bucketId): void
     {
         $this->db->run('UPDATE buckets SET cors_json = NULL WHERE id = ?', [$bucketId]);
+    }
+
+    public function publicPrefixes(int $bucketId): PublicPrefixes
+    {
+        $row = $this->db->one('SELECT public_prefixes_json FROM buckets WHERE id = ?', [$bucketId]);
+
+        return PublicPrefixes::fromJson($row['public_prefixes_json'] ?? null);
+    }
+
+    public function putPublicPrefixes(int $bucketId, PublicPrefixes $prefixes): void
+    {
+        $this->db->run('UPDATE buckets SET public_prefixes_json = ? WHERE id = ?', [$prefixes->toJson(), $bucketId]);
+    }
+
+    /**
+     * The bucket's id when an unsigned request may read this key, else null.
+     * Suspending or disabling the owner withdraws public access, just as it
+     * rejects the owner's access keys.
+     */
+    public function publicBucketId(string $name, string $key): ?int
+    {
+        $row = $this->db->one(
+            "SELECT b.id, b.public_prefixes_json FROM buckets b JOIN users u ON u.id = b.owner_id
+             WHERE b.name = ? AND b.public_prefixes_json IS NOT NULL AND u.status = 'active'",
+            [$name],
+        );
+
+        return $row !== null && PublicPrefixes::fromJson($row['public_prefixes_json'])->allows($key)
+            ? (int) $row['id']
+            : null;
     }
 
     /** @return array{name: int, bytes: int, objects: int} per-bucket usage for an owner */

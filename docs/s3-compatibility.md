@@ -37,6 +37,7 @@ podman exec -w "$PWD" lerd-php85-fpm sh tmp/smoke.sh   # expect: SMOKE OK
 | CORS | `PutBucketCors` (≤100 rules, 64 KB, optional `Content-MD5`), `GetBucketCors` (`NoSuchCORSConfiguration` 404), `DeleteBucketCors` (204), bucket owner only | <span class="mark mark--yes">yes</span> | functional `BucketCorsTest` (aws-sdk-php) and AWS CLI 1.46 against `php -S` + MariaDB 10.11, `CorsConfigurationTest`, `CorsHandlerTest`, `CrossTenantAccessTest`, `OperationResolverTest` |
 | CORS | `OPTIONS` preflight (unauthenticated; `AccessForbidden` 403 on no match or no configuration) | <span class="mark mark--yes">yes</span> | functional `BucketCorsTest` (pass, wrong origin, wrong method), curl through Apache 2.4 + `public/.htaccess`, `CorsHandlerTest` |
 | CORS | `Access-Control-*` headers on actual responses, errors and presigned requests included | <span class="mark mark--yes">yes</span> | functional `BucketCorsTest` (presigned PUT/GET, 404), Chromium: cross-origin presigned `PUT` + `GET` + `HEAD` with `fetch()`, `ETag` readable |
+| Access | Unsigned `GetObject`/`HeadObject` in public folders (console setting, not a bucket policy) | <span class="mark mark--yes">yes</span> | `PublicAccessTest`, `PublicPrefixesTest`, `AdminFileDeletionTest`; curl and a cross-origin `<img>` in Chromium against `php -S` + MariaDB 10.11 |
 
 ## Known deviations
 
@@ -54,7 +55,7 @@ podman exec -w "$PWD" lerd-php85-fpm sh tmp/smoke.sh   # expect: SMOKE OK
 - A rule whose only matching origin is `*` answers `Access-Control-Allow-Origin: *`; any
   other match echoes the request's `Origin` and adds `Access-Control-Allow-Credentials:
   true`, as S3 does.
-- The preflight is the only unauthenticated request php-s3 answers. It reveals nothing
+- The preflight is answered without authentication. It reveals nothing
   beyond whether the bucket's rules admit the request, which is S3's behaviour too.
 - Not yet verified in Firefox or Safari: the browser proof above ran in Chromium only.
   The wire behaviour they depend on (preflight answer, exposed `ETag`) is the same.

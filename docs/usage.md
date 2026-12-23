@@ -13,13 +13,13 @@ Open `/_admin/login`. The administrator is sent to the administrator console; a 
 |---|---|
 | **Overview** | Used storage and quota, bucket/object counts, recent buckets and activity, quick actions |
 | **Buckets** | Create and open owned buckets; delete empty buckets |
-| **File Manager** | Browse prefixes, drag and drop uploads, view sizes and modification times, filter and sort objects, copy a path or object, download, delete, and create temporary share links |
+| **File Manager** | Browse prefixes, drag and drop uploads, view sizes and modification times, filter and sort objects, copy a path or object, download, delete, create temporary share links, and choose public folders |
 | **Access Keys** | Create named read-only or read/write credentials scoped to selected owned buckets; disable or revoke them |
 | **Connect** | Copy endpoint, region, bucket, access key ID, and SDK examples |
 | **Usage & Activity** | View committed and in-progress quota use and recent account events |
 | **Account** | Change email or password, inspect active sessions, and revoke other sessions |
 
-Buckets are private. The web console checks ownership on every request, and the S3 API applies the same tenant and key restrictions.
+Buckets are private unless their owner makes a folder public (see [Public folders](#public-folders)). The web console checks ownership on every request, and the S3 API applies the same tenant and key restrictions.
 
 ### Quotas
 
@@ -128,6 +128,38 @@ rclone lsf php-s3:my-bucket
 rclone copy ./files php-s3:my-bucket/files
 ```
 
+## Public folders
+
+A bucket owner can make folders publicly readable, so their files work as plain links and
+`<img>` tags. Open the bucket in the file manager, enter one folder per line under
+**Public folders**, for example `public/pictures/`, and save. Files are then available
+without signing in:
+
+```html
+<img src="https://storage.example.com/my-bucket/public/pictures/cat.jpg" alt="A cat">
+```
+
+How it behaves:
+
+- Every file in the folder and its subfolders is public, including files added later.
+- Only `GET` and `HEAD` of an object are public. Listing, uploads, deletes and files
+  elsewhere in the bucket still need a signed request.
+- Folders match whole path segments and are case-sensitive: `public/pictures/` does not
+  include `public/pictures-private/`. There are no wildcards, a whole bucket cannot be
+  made public, and the limit is 100 folders per bucket.
+- Inside a public folder a missing file answers `404 NoSuchKey`. Elsewhere an unsigned
+  request gets the same error whether or not the file exists.
+- A request that carries a signature is always verified, so a bad or expired one fails
+  even for a public file.
+- Suspending or disabling the owner's account also stops public access.
+- Removing a folder takes effect at once on the server, but browsers and CDNs may keep
+  showing copies they have cached. Set `Cache-Control` when uploading to control that.
+- Public downloads are not rate limited by php-s3, and count towards your host's bandwidth.
+- `<img>` tags need no CORS rule. Reading a file from another origin with `fetch()` does.
+
+Public folders are set in the console only; `PutBucketPolicy` and object ACLs are not
+supported.
+
 ## Browser uploads (CORS)
 
 A web page on another origin can upload to and download from php-s3 with presigned URLs
@@ -199,8 +231,8 @@ the request itself.
 
 ## S3 behavior and limits
 
-- Requests require SigV4; unsigned browser access is rejected. The one exception is the
-  CORS `OPTIONS` preflight, which carries no credentials on any S3 service.
+- Requests require SigV4; unsigned access is rejected, except for downloads from
+  [public folders](#public-folders) and the CORS `OPTIONS` preflight.
 - Region is a signing label and must match the server’s setting.
 - Path-style URLs are supported and recommended.
 - Existing API operations remain available, including ListObjects v1/v2, multipart upload, CopyObject, batch delete, presigned URLs, range reads, and streaming.

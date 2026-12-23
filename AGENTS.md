@@ -51,7 +51,9 @@ feature branch and pull request). Do not create or use a separate `web` branch f
 
 - **Zero runtime dependencies** — `vendor/` is dev-only (PHPUnit + aws-sdk-php for tests).
 - **No `$_SERVER` access outside `src/Http/`.** Transport-agnostic core.
-- **No auth bypass flags, no "simple auth"** — strict SigV4 on every request, always.
+- **No auth bypass flags, no "simple auth"** — strict SigV4 on every request. Two
+  unsigned exceptions: the CORS preflight, and `GET`/`HEAD` of objects in folders the
+  bucket owner made public. Credentials, when sent, are always verified.
 - **Features ship with a test that proves them end-to-end.**
 - **Honesty in docs/README:** only test-proven claims; record deviations instead of
   hiding them. Comparison claims cite `RESEARCH.md`.
@@ -132,7 +134,7 @@ zip -r /tmp/opencode/php-s3.zip src cli
 - Installer already completed and locked. Admin credentials: local file
   `/tmp/opencode/admin_pw.txt`. S3 key: `/tmp/opencode/key.txt`.
 - Browser GET `/` returns `MissingSecurityHeader` XML — **expected** (unsigned request;
-  same as real AWS). There is no public/anonymous access in v1.
+  same as real AWS). Anonymous access exists only for public folders, none by default.
 - Two more instances planned (`demo.`, `bucket.`) — one install per docroot, separate DBs.
 
 ## Installer contract (web wizard `/install`; legacy `/_admin/install` still works)
